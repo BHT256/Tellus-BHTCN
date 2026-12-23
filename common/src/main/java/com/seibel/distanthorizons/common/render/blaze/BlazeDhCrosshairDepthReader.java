@@ -32,19 +32,20 @@ import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTexture;
 #else
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 #endif
 
 import com.seibel.distanthorizons.api.enums.config.EDhApiRenderingApi;
-import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
-import com.seibel.distanthorizons.common.render.blaze.wrappers.texture.BlazeTextureWrapper;
+import com.seibel.distanthorizons.api.interfaces.render.IDhApiBlazeTextureWrapper;
 import com.seibel.distanthorizons.common.render.openGl.GlDhCrosshairDepthReader;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GlDhFramebuffer;
 import com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftRenderWrapper;
@@ -73,19 +74,23 @@ public class BlazeDhCrosshairDepthReader
 	private BlazeDhCrosshairDepthReader() { }
 	
 	/** does nothing if a read is already in progress (doesn't block/stutter the frame) */
-	public void tryRead(BlazeTextureWrapper depthTexture, DhApiRenderParam renderParams)
+	public void tryRead(IDhApiBlazeTextureWrapper depthTexture, RenderParam renderParams)
 	{
+		// see AbstractDhApiRenderDefinition#getDepthTextureWrapper
+		Object[] mcObjects = (Object[]) depthTexture.getWrappedMcObject();
+		GpuTexture gpuTexture = (GpuTexture) mcObjects[0];
+
 		#if MC_VER <= MC_26_3_0
 		// MC's OpenGL depth copy is broken before 26.4
 		if (MinecraftRenderWrapper.INSTANCE.getMcRenderingApi() == EDhApiRenderingApi.OPEN_GL
-			&& !depthTexture.isEmpty())
+			&& gpuTexture != null)
 		{
 			if (this.glDepthFramebuffer == null)
 			{
 				this.glDepthFramebuffer = new GlDhFramebuffer();
 			}
 			
-			this.glDepthFramebuffer.addDepthAttachment(((GlTexture) depthTexture.getTexture()).glId(), false);
+			this.glDepthFramebuffer.addDepthAttachment(((GlTexture) gpuTexture).glId(), false);
 			GlDhCrosshairDepthReader.INSTANCE.tryRead(this.glDepthFramebuffer.getId(), depthTexture.getWidth(), depthTexture.getHeight(), renderParams);
 			return;
 		}
@@ -109,13 +114,13 @@ public class BlazeDhCrosshairDepthReader
 			try (GpuBufferSlice.MappedView mappedView = this.depthBuffer.map(true, false))
 			#endif
 			{
-				CameraZoom.INSTANCE.setCrosshairTarget(mappedView.data().getFloat(0), (RenderParam) renderParams);
+				CameraZoom.INSTANCE.setCrosshairTarget(mappedView.data().getFloat(0), renderParams);
 			}
 		}
 		
 		// don't try reading the depth if we aren't zoomed (the depth isn't needed)
 		if (CameraZoom.INSTANCE.magnification <= CameraZoom.NOT_ZOOMED_MAGNIFICATION
-			|| depthTexture.isEmpty())
+			|| gpuTexture == null)
 		{
 			return;
 		}
@@ -131,9 +136,9 @@ public class BlazeDhCrosshairDepthReader
 		int centerX = depthTexture.getWidth() / 2;
 		int centerY = depthTexture.getHeight() / 2;
 		#if MC_VER <= MC_26_3_0
-		COMMAND_ENCODER.copyTextureToBuffer(depthTexture.getTexture(), this.depthBuffer, 0, () -> {}, 0, centerX, centerY, 1, 1);
+		COMMAND_ENCODER.copyTextureToBuffer(gpuTexture, this.depthBuffer, 0, () -> {}, 0, centerX, centerY, 1, 1);
 		#else
-		COMMAND_ENCODER.copyTextureToBuffer(depthTexture.getTexture(), this.depthBuffer, 0, 0, centerX, centerY, 1, 1);
+		COMMAND_ENCODER.copyTextureToBuffer(gpuTexture, this.depthBuffer, 0, 0, centerX, centerY, 1, 1);
 		#endif
 		
 		this.copyFence = COMMAND_ENCODER.createFence();
