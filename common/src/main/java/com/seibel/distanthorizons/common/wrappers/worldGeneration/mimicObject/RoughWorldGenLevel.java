@@ -8,8 +8,11 @@ public class RoughWorldGenLevel { }
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.chunkFileHandling.ChunkFileReader;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosIntMap;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -101,20 +104,20 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	private final int minY;
 	private final int height;
 	
-	private final Long2IntOpenHashMap heightByColumn = new Long2IntOpenHashMap();
-	/** keys are from {@link BlockPos#asLong()} */
-	private final Long2ObjectOpenHashMap<BlockState> placedBlocks = new Long2ObjectOpenHashMap<>();
+	private final Dh2DPosIntMap heightByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
+	/** Keys are from {@link BlockPos#asLong()} */
+	private final Long2ObjectOpenHashMap<BlockState> placedBlocksByEncodedBlockPos = new Long2ObjectOpenHashMap<>();
 	
 	/** null if the ground and biomes don't matter */
 	@Nullable
 	private IGroundGetter groundGetter = null;
 	@Nullable
 	private IBiomeGetter biomeGetter = null;
-	private final Long2ObjectOpenHashMap<BlockState> groundByColumn = new Long2ObjectOpenHashMap<>();
+	private final Dh2DPosObjectMap<BlockState> groundByColumn = new Dh2DPosObjectMap<>();
 	/** the block position directly above the highest placed block, only used for trees */
-	private final Long2IntOpenHashMap placedHeightByColumn = new Long2IntOpenHashMap();
+	private final Dh2DPosIntMap placedHeightByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	/** same as {@link RoughWorldGenLevel#placedHeightByColumn} but ignores leaves */
-	private final Long2IntOpenHashMap placedHeightNoLeavesByColumn = new Long2IntOpenHashMap();
+	private final Dh2DPosIntMap placedHeightNoLeavesByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	
 	/** some structures require a chunk object, even though they don't use its blocks */
 	@Nullable
@@ -134,15 +137,14 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		this.seaLevel = seaLevel;
 		this.heightGetter = heightGetter;
 		this.random = random;
+		
 		#if MC_VER <= MC_1_21_1
 		this.minY = serverLevel.getMinBuildHeight();
 		#else
 		this.minY = serverLevel.getMinY();
 		#endif
+		
 		this.height = serverLevel.getHeight();
-		this.heightByColumn.defaultReturnValue(HEIGHT_NOT_FOUND);
-		this.placedHeightByColumn.defaultReturnValue(HEIGHT_NOT_FOUND);
-		this.placedHeightNoLeavesByColumn.defaultReturnValue(HEIGHT_NOT_FOUND);
 		
 		#if MC_VER <= MC_26_3_0
 		this.biomeManager = new BiomeManager(serverLevel::getUncachedNoiseBiome, BiomeManager.obfuscateSeed(serverLevel.getSeed()));
@@ -173,41 +175,64 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	//=========//
 	//region
 	
-	/** 
-	 * Every block MC placed, including air. <br>
-	 * Keys are from {@link BlockPos#asLong()} 
-	 */
-	public Long2ObjectOpenHashMap<BlockState> getBlockByEncodedBlockPos() { return this.placedBlocks; }
+	/** Calls the consumer for every block MC placed, including air. */
+	public void forEachPlacedBlock(IPlacedBlockConsumer consumer)
+	{
+		for (Long2ObjectMap.Entry<BlockState> entry : this.placedBlocksByEncodedBlockPos.long2ObjectEntrySet())
+		{
+			long encodedBlockPos = entry.getLongKey();
+			consumer.accept(
+				BlockPos.getX(encodedBlockPos), BlockPos.getY(encodedBlockPos), BlockPos.getZ(encodedBlockPos),
+				entry.getValue());
+		}
+	}
 	
 	/**
-	 * Packs an X/Z block position into a single long,
-	 * used as the key for every rough generation column map.
+	 * Moves every placed block outside the square 
+	 * (0, 0) through (widthInBlocks - 1, widthInBlocks - 1)
+	 * to the opposite side of that square, so the area can be repeated without gaps. <br>
+	 * Blocks already on the opposite side aren't replaced.
 	 */
-	public static long encodeColumnPos(int blockX, int blockZ)
+	public void wrapPlacedBlocks(int widthInBlocks)
 	{
-		#if MC_VER <= MC_1_21_11
-		return ChunkPos.asLong(blockX, blockZ);
-		#else
-		return ChunkPos.pack(blockX, blockZ);
-		#endif
+		// copied so the map can be modified while iterating
+		LongArrayList encodedBlockPositions = new LongArrayList(this.placedBlocksByEncodedBlockPos.keySet());
+		for (int i = 0; i < encodedBlockPositions.size(); i++)
+		{
+			long encodedBlockPos = encodedBlockPositions.getLong(i);
+			int wrappedX = Math.floorMod(BlockPos.getX(encodedBlockPos), widthInBlocks);
+			int wrappedZ = Math.floorMod(BlockPos.getZ(encodedBlockPos), widthInBlocks);
+			long encodedWrappedPos = BlockPos.asLong(wrappedX, BlockPos.getY(encodedBlockPos), wrappedZ);
+			if (encodedWrappedPos != encodedBlockPos)
+			{
+				// remove from the far side...
+				BlockState blockState = this.placedBlocksByEncodedBlockPos.remove(encodedBlockPos);
+				// ...and add to the near side if nothing was placed there
+				this.placedBlocksByEncodedBlockPos.putIfAbsent(encodedWrappedPos, blockState);
+			}
+		}
 	}
 	
 	/** @return the block position directly above the terrain, ignores water and placed blocks */
 	public int getTerrainHeight(int blockX, int blockZ)
 	{
-		long columnKey = encodeColumnPos(blockX, blockZ);
-		int terrainHeight = this.heightByColumn.get(columnKey);
+		int terrainHeight = this.heightByColumn.get(blockX, blockZ);
 		if (terrainHeight == HEIGHT_NOT_FOUND)
 		{
 			terrainHeight = this.heightGetter.getHeight(blockX, blockZ);
-			this.heightByColumn.put(columnKey, terrainHeight);
+			this.heightByColumn.put(blockX, blockZ, terrainHeight);
 		}
 		return terrainHeight;
 	}
 	
 	/** should only be called after {@link RoughWorldGenLevel#setTreeSettings} */
 	public Holder<Biome> getSurfaceBiome(int blockX, int blockZ)
-	{ return this.biomeGetter.getNoiseBiome(blockX >> 2, this.getTerrainHeight(blockX, blockZ) >> 2, blockZ >> 2); }
+	{ 
+		return this.biomeGetter.getNoiseBiome(
+			blockX >> 2, 
+			this.getTerrainHeight(blockX, blockZ) >> 2, 
+			blockZ >> 2); 
+	}
 	
 	private BlockState getGround(int blockX, int blockZ, int terrainHeight)
 	{
@@ -216,12 +241,11 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			return GROUND;
 		}
 		
-		long columnKey = encodeColumnPos(blockX, blockZ);
-		BlockState ground = this.groundByColumn.get(columnKey);
+		BlockState ground = this.groundByColumn.get(blockX, blockZ);
 		if (ground == null)
 		{
 			ground = this.groundGetter.getGround(blockX, blockZ, terrainHeight);
-			this.groundByColumn.put(columnKey, ground);
+			this.groundByColumn.put(blockX, blockZ, ground);
 		}
 		return ground;
 	}
@@ -238,7 +262,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public BlockState getBlockState(BlockPos pos)
 	{
-		BlockState placedState = this.placedBlocks.get(pos.asLong());
+		BlockState placedState = this.placedBlocksByEncodedBlockPos.get(pos.asLong());
 		if (placedState != null)
 		{
 			return placedState;
@@ -270,20 +294,21 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			return false;
 		}
 		
-		this.placedBlocks.put(pos.asLong(), blockState);
+		this.placedBlocksByEncodedBlockPos.put(pos.asLong(), blockState);
 		
 		if (this.groundGetter != null
 			&& Heightmap.Types.OCEAN_FLOOR.isOpaque().test(blockState))
 		{
-			long columnKey = encodeColumnPos(pos.getX(), pos.getZ());
-			if (blockY >= this.placedHeightByColumn.get(columnKey))
+			int blockX = pos.getX();
+			int blockZ = pos.getZ();
+			if (blockY >= this.placedHeightByColumn.get(blockX, blockZ))
 			{
-				this.placedHeightByColumn.put(columnKey, blockY + 1);
+				this.placedHeightByColumn.put(blockX, blockZ, blockY + 1);
 			}
-			if (blockY >= this.placedHeightNoLeavesByColumn.get(columnKey)
+			if (blockY >= this.placedHeightNoLeavesByColumn.get(blockX, blockZ)
 				&& Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque().test(blockState))
 			{
-				this.placedHeightNoLeavesByColumn.put(columnKey, blockY + 1);
+				this.placedHeightNoLeavesByColumn.put(blockX, blockZ, blockY + 1);
 			}
 		}
 		return true;
@@ -313,10 +338,10 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public int getHeight(Heightmap.Types type, int blockX, int blockZ)
 	{
-		Long2IntOpenHashMap placedHeights = (type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES) ? this.placedHeightNoLeavesByColumn : this.placedHeightByColumn;
+		Dh2DPosIntMap placedHeights = (type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES) ? this.placedHeightNoLeavesByColumn : this.placedHeightByColumn;
 		int terrainHeight = Math.max(
 			this.getTerrainHeight(blockX, blockZ),
-			placedHeights.get(encodeColumnPos(blockX, blockZ))); // always the lowest possible height for structures
+			placedHeights.get(blockX, blockZ)); // always the lowest possible height for structures
 		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
 		return ignoreWater ? terrainHeight : Math.max(terrainHeight, this.seaLevel);
 	}
@@ -532,6 +557,12 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	{
 		/** positions are in quarts, IE block position / 4 */
 		Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ);
+	}
+	
+	@FunctionalInterface
+	public interface IPlacedBlockConsumer
+	{
+		void accept(int blockX, int blockY, int blockZ, BlockState blockState);
 	}
 	
 	//endregion

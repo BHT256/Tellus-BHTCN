@@ -27,6 +27,7 @@ import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.pos.DhChunkPos;
 import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPos2D;
 import com.seibel.distanthorizons.core.util.LodUtil;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListPool;
 import com.seibel.distanthorizons.core.wrapperInterfaces.block.IBlockStateWrapper;
@@ -54,7 +55,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -226,7 +226,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			DhRoughSurfaceBlockFinder.Request surfaceBlockRequest = this.genParams.surfaceBlockFinder.createRequest();
 			
 			List<DhRoughStructure> structures = this.getStructures(chunkPosMinX, chunkPosMinZ, width, detailLevel);
-			Long2ObjectOpenHashMap<DhRoughBlockColumn> treeColumns = this.generateTrees(
+			Dh2DPosObjectMap<DhRoughBlockColumn> treeColumns = this.generateTrees(
 				chunkPosMinX, chunkPosMinZ, width, detailLevel, 
 				heightmap, biomeGetter, structures);
 			
@@ -315,7 +315,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					// trees and structures
 					if (treeColumns != null)
 					{
-						DhRoughBlockColumn treeColumn = treeColumns.get(RoughWorldGenLevel.encodeColumnPos(blockX, blockZ));
+						DhRoughBlockColumn treeColumn = treeColumns.get(blockX, blockZ);
 						if (treeColumn != null)
 						{
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, waterHeight, biomeWrapper);
@@ -467,7 +467,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	
 	/** @return null if {@link DhRoughTreeGenerator#getCanopy} should be used instead */
 	@Nullable
-	private Long2ObjectOpenHashMap<DhRoughBlockColumn> generateTrees(
+	private Dh2DPosObjectMap<DhRoughBlockColumn> generateTrees(
 		int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel,
 		LongArrayList heightmap, IBiomeGetter biomeGetter, List<DhRoughStructure> structures)
 	{
@@ -533,7 +533,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		treeGenerator.generateTrees(level,
 			chunkPosMinX - 1, chunkPosMinZ - 1,
 			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks);
-		return DhRoughBlockColumn.createColumnByEncodedBlockPos(level);
+		return DhRoughBlockColumn.createColumnsFromPlacedBlocks(level);
 	}
 	
 	@Nullable
