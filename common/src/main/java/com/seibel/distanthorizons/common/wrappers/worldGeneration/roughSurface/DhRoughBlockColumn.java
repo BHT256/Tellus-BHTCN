@@ -32,7 +32,7 @@ public final class DhRoughBlockColumn
 	 * The block position directly above the surface when these blocks were placed. 
 	 * Should be used instead of the LOD's height, otherwise paths may be buried or floating.
 	 */
-	public final int surfaceHeight;
+	public final int yAboveSurface;
 	
 	/** there can be gaps */
 	public final int[] blockHeights;
@@ -45,9 +45,9 @@ public final class DhRoughBlockColumn
 	//=============//
 	//region constructor
 	
-	private DhRoughBlockColumn(int surfaceHeight, int[] blockHeights, BlockState[] blockStates)
+	private DhRoughBlockColumn(int yAboveSurface, int[] blockHeights, BlockState[] blockStates)
 	{
-		this.surfaceHeight = surfaceHeight;
+		this.yAboveSurface = yAboveSurface;
 		this.blockHeights = blockHeights;
 		this.blockStates = blockStates;
 	}
@@ -68,13 +68,13 @@ public final class DhRoughBlockColumn
 		Dh2DPosObjectMap<Int2ObjectRBTreeMap<BlockState>> blockByHeightByXZPos = new Dh2DPosObjectMap<>();
 		level.forEachPlacedBlock((blockX, blockY, blockZ, block) ->
 		{
-			int terrainHeight = level.getSurfaceHeight(blockX, blockZ);
-			if (blockY < terrainHeight - MAX_BLOCKS_BELOW_SURFACE)
+			int yAboveSurface = level.getYAboveSurface(blockX, blockZ);
+			if (blockY < yAboveSurface - MAX_BLOCKS_BELOW_SURFACE)
 			{
 				// ignore blocks that are below the surface
 				return;
 			}
-			else if (blockY >= terrainHeight
+			else if (blockY >= yAboveSurface
 				&& blockY >= level.getSeaLevel()
 				&& block.isAir())
 			{
@@ -101,8 +101,8 @@ public final class DhRoughBlockColumn
 				i++;
 			}
 			
-			int terrainHeight = level.getSurfaceHeight(blockX, blockZ);
-			columnByBlockPos.put(blockX, blockZ, new DhRoughBlockColumn(terrainHeight, heights, blockStates));
+			int yAboveSurface = level.getYAboveSurface(blockX, blockZ);
+			columnByBlockPos.put(blockX, blockZ, new DhRoughBlockColumn(yAboveSurface, heights, blockStates));
 		});
 		return columnByBlockPos;
 	}

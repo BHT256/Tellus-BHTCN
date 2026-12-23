@@ -392,7 +392,7 @@ public final class DhRoughSurfaceHeightFinder
 				{
 					int blockX = (x - (VALIDATION_DATAPOINT_COUNT / 2)) * VALIDATION_BLOCK_SPACING;
 					int blockZ = (z - (VALIDATION_DATAPOINT_COUNT / 2)) * VALIDATION_BLOCK_SPACING;
-					heights[(x * VALIDATION_DATAPOINT_COUNT) + z] = this.findSurfaceHeight(sampler, isCavelessDensity, blockX, blockZ);
+					heights[(x * VALIDATION_DATAPOINT_COUNT) + z] = this.findYAboveSurface(sampler, isCavelessDensity, blockX, blockZ);
 				}
 			}
 		}
@@ -445,7 +445,7 @@ public final class DhRoughSurfaceHeightFinder
 	//==============//
 	//region
 	
-	/** must be called before {@link DhRoughSurfaceHeightFinder#findSurfaceHeight(int, int)} */
+	/** must be called before {@link DhRoughSurfaceHeightFinder#findYAboveSurface(int, int)} */
 	public void createThreadLocal() { this.densitySampler.createThreadLocal(); }
 	public void removeThreadLocal() { this.densitySampler.removeThreadLocal(); }
 	
@@ -462,10 +462,10 @@ public final class DhRoughSurfaceHeightFinder
 	 * @return the block position directly above the highest solid block,
 	 *         or the level's min height if the column is empty
 	 */
-	public int findSurfaceHeight(int blockX, int blockZ)
-	{ return this.findSurfaceHeight(this.densitySampler, this.usingCavelessDensity, blockX, blockZ); }
+	public int findYAboveSurface(int blockX, int blockZ)
+	{ return this.findYAboveSurface(this.densitySampler, this.usingCavelessDensity, blockX, blockZ); }
 	
-	private int findSurfaceHeight(
+	private int findYAboveSurface(
 		DhRoughSurfaceDensitySampler sampler, boolean isCavelessDensity, 
 		int blockX, int blockZ)
 	{

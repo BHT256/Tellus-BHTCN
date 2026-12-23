@@ -118,15 +118,15 @@ public final class DhRoughStructure
 	 * MC flattens the ground around some structures (IE villages) 
 	 * so buildings aren't floating or buried, this is a simplified version of that.
 	 * 
-	 * @param terrainHeight the original block position directly above the surface
+	 * @param yAboveSurface the original block position directly above the surface
 	 * @return the new block position directly above the surface
 	 */
-	public int getAdjustedTerrainHeight(int blockX, int blockZ, int terrainHeight)
+	public int getAdjustedYAboveSurface(int blockX, int blockZ, int yAboveSurface)
 	{
 		if (this.flatAreas.isEmpty()
 			|| !this.intersects(blockX, blockZ, blockX, blockZ))
 		{
-			return terrainHeight;
+			return yAboveSurface;
 		}
 		
 		double maxWeight = 0;
@@ -142,17 +142,17 @@ public final class DhRoughStructure
 				// prioritize the closest building
 				double priority = weight * weight * weight * weight;
 				weightSum += priority;
-				weightedHeightSum += priority * area.groundHeight;
+				weightedHeightSum += priority * area.yAboveSurface;
 			}
 		}
 		
 		if (weightSum == 0)
 		{
-			return terrainHeight;
+			return yAboveSurface;
 		}
 		
 		double flatHeight = weightedHeightSum / weightSum;
-		return (int) Math.round(terrainHeight + ((flatHeight - terrainHeight) * maxWeight));
+		return (int) Math.round(yAboveSurface + ((flatHeight - yAboveSurface) * maxWeight));
 	}
 	
 	//endregion
@@ -168,12 +168,12 @@ public final class DhRoughStructure
 	{
 		private final BoundingBox box;
 		/** the block position directly above the ground */
-		private final int groundHeight;
+		private final int yAboveSurface;
 		
-		private FlatArea(BoundingBox box, int groundHeight)
+		private FlatArea(BoundingBox box, int yAboveSurface)
 		{
 			this.box = box;
-			this.groundHeight = groundHeight;
+			this.yAboveSurface = yAboveSurface;
 		}
 		
 		/** @return 1 inside the area, smoothly going down to 0 */

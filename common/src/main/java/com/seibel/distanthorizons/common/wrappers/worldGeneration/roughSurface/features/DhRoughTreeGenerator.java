@@ -97,7 +97,7 @@ public final class DhRoughTreeGenerator
 	
 	private final ConcurrentHashMap<Holder<Biome>, DhTreeCanopy> treeCanopyByBiome = new ConcurrentHashMap<>();
 	/** the Y level the canopy will be generated at */
-	private final int canopyGroundHeight;
+	private final int canopyYAboveSurface;
 	
 	
 	
@@ -114,7 +114,7 @@ public final class DhRoughTreeGenerator
 	{
 		this.serverLevel = serverLevel;
 		this.chunkGenerator = chunkGenerator;
-		this.canopyGroundHeight = getCanopyGroundHeight(chunkGenerator.getSeaLevel(), levelMinY, levelHeight);
+		this.canopyYAboveSurface = getCanopyYAboveSurface(chunkGenerator.getSeaLevel(), levelMinY, levelHeight);
 		
 		// this must match ChunkGenerator's constructor, otherwise trees will be in different positions
 		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
@@ -140,16 +140,16 @@ public final class DhRoughTreeGenerator
 			}
 		}
 	}
-	private static int getCanopyGroundHeight(int seaLevel, int levelMinY, int levelHeight)
+	private static int getCanopyYAboveSurface(int seaLevel, int levelMinY, int levelHeight)
 	{
 		// Above sea level so the ground isn't underwater...
-		int groundHeight = seaLevel + CANOPY_HEIGHT_ABOVE_SEA_LEVEL;
+		int yAboveSurface = seaLevel + CANOPY_HEIGHT_ABOVE_SEA_LEVEL;
 		// ...but low enough that tall trees fit in the level...
-		groundHeight = Math.min(groundHeight, levelMinY + levelHeight - CANOPY_MAX_TREE_HEIGHT);
+		yAboveSurface = Math.min(yAboveSurface, levelMinY + levelHeight - CANOPY_MAX_TREE_HEIGHT);
 		// ...and at least 1 block above the min height so there can be a dirt base
-		groundHeight = Math.max(groundHeight, levelMinY + 1);
+		yAboveSurface = Math.max(yAboveSurface, levelMinY + 1);
 		
-		return groundHeight;
+		return yAboveSurface;
 	}
 	private static boolean featureContainsTree(PlacedFeature placedFeature)
 	{
@@ -340,11 +340,11 @@ public final class DhRoughTreeGenerator
 		// flat terrain that only has this biome
 		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
-			(blockX, blockZ) -> this.canopyGroundHeight,
+			(blockX, blockZ) -> this.canopyYAboveSurface,
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
 		level.setTreeSettings(
 			(quartX, quartY, quartZ) -> biome,
-			(blockX, blockZ, surfaceHeight) -> groundBlockGetter.getGround(biome, blockX, blockZ, surfaceHeight));
+			(blockX, blockZ, yAboveSurface) -> groundBlockGetter.getGround(biome, blockX, blockZ, yAboveSurface));
 		
 		// generate trees for the whole canopy area
 		int widthInChunks = DhTreeCanopy.WIDTH_IN_BLOCKS / LodUtil.CHUNK_WIDTH;
@@ -372,8 +372,8 @@ public final class DhRoughTreeGenerator
 	@FunctionalInterface
 	public interface IGroundBlockGetter
 	{
-		/** @param surfaceHeight the block position directly above the surface */
-		BlockState getGround(Holder<Biome> biome, int blockX, int blockZ, int surfaceHeight);
+		/** @param yAboveSurface the block position directly above the surface */
+		BlockState getGround(Holder<Biome> biome, int blockX, int blockZ, int yAboveSurface);
 	}
 	
 	/** A repeating area of trees, created on flat ground. */
@@ -404,7 +404,7 @@ public final class DhRoughTreeGenerator
 		/** 
 		 * @return null if there aren't any trees in this column. 
 		 *         Heights are relative to the canopy's flat ground,
-		 *         use {@link DhRoughBlockColumn#surfaceHeight} to move them onto the real surface's height.
+		 *         use {@link DhRoughBlockColumn#yAboveSurface} to move them onto the real surface's height.
 		 */
 		@Nullable
 		public DhRoughBlockColumn getBlockColumn(int blockX, int blockZ)

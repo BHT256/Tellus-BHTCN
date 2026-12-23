@@ -105,7 +105,7 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 	private final int minY;
 	private final int height;
 	
-	private final Dh2DPosIntMap surfaceHeightByBlockPos = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
+	private final Dh2DPosIntMap yAboveSurfaceByBlockPos = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	/** Keys are from {@link BlockPos#asLong()} */
 	private final Long2ObjectOpenHashMap<BlockState> placedBlocksByEncodedBlockPos = new Long2ObjectOpenHashMap<>();
 	
@@ -117,9 +117,9 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 	
 	private final Dh2DPosObjectMap<BlockState> surfaceBlockByBlockPos = new Dh2DPosObjectMap<>();
 	/** the block position directly above the highest placed block, only used for trees */
-	private final Dh2DPosIntMap placedHeightByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
-	/** same as {@link DhRoughWorldGenLevel#placedHeightByColumn} but ignores leaves */
-	private final Dh2DPosIntMap placedHeightNoLeavesByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
+	private final Dh2DPosIntMap yAbovePlacedBlocksByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
+	/** same as {@link DhRoughWorldGenLevel#yAbovePlacedBlocksByColumn} but ignores leaves */
+	private final Dh2DPosIntMap yAbovePlacedNoLeavesByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	
 	/** some structures require a chunk object, even though they don't use its blocks */
 	@Nullable
@@ -224,15 +224,15 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 	}
 	
 	/** @return the block position directly above the surface, ignores water and placed blocks */
-	public int getSurfaceHeight(int blockX, int blockZ)
+	public int getYAboveSurface(int blockX, int blockZ)
 	{
-		int surfaceHeight = this.surfaceHeightByBlockPos.get(blockX, blockZ);
-		if (surfaceHeight == HEIGHT_NOT_FOUND)
+		int yAboveSurface = this.yAboveSurfaceByBlockPos.get(blockX, blockZ);
+		if (yAboveSurface == HEIGHT_NOT_FOUND)
 		{
-			surfaceHeight = this.heightGetter.getHeight(blockX, blockZ);
-			this.surfaceHeightByBlockPos.put(blockX, blockZ, surfaceHeight);
+			yAboveSurface = this.heightGetter.getYAboveSurface(blockX, blockZ);
+			this.yAboveSurfaceByBlockPos.put(blockX, blockZ, yAboveSurface);
 		}
-		return surfaceHeight;
+		return yAboveSurface;
 	}
 	
 	/** should only be called after {@link DhRoughWorldGenLevel#setTreeSettings} */
@@ -245,7 +245,7 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 		
 		return this.biomeGetter.getNoiseBiome(
 			blockX >> 2, 
-			this.getSurfaceHeight(blockX, blockZ) >> 2, 
+			this.getYAboveSurface(blockX, blockZ) >> 2, 
 			blockZ >> 2); 
 	}
 	
@@ -273,11 +273,11 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 			return AIR;
 		}
 		
-		int surfaceHeight = this.getSurfaceHeight(pos.getX(), pos.getZ());
-		if (blockY < surfaceHeight)
+		int yAboveSurface = this.getYAboveSurface(pos.getX(), pos.getZ());
+		if (blockY < yAboveSurface)
 		{
-			return (blockY == surfaceHeight - 1) 
-				? this.getSurfaceBlock(pos.getX(), pos.getZ(), surfaceHeight) 
+			return (blockY == yAboveSurface - 1) 
+				? this.getSurfaceBlock(pos.getX(), pos.getZ(), yAboveSurface) 
 				: DEFAULT_SOLID_BLOCK;
 		}
 		else
@@ -287,7 +287,7 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 				: AIR;
 		}
 	}
-	private BlockState getSurfaceBlock(int blockX, int blockZ, int surfaceHeight)
+	private BlockState getSurfaceBlock(int blockX, int blockZ, int yAboveSurface)
 	{
 		if (this.surfaceBlockGetter == null)
 		{
@@ -297,7 +297,7 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 		BlockState block = this.surfaceBlockByBlockPos.get(blockX, blockZ);
 		if (block == null)
 		{
-			block = this.surfaceBlockGetter.getSurfaceBlock(blockX, blockZ, surfaceHeight);
+			block = this.surfaceBlockGetter.getSurfaceBlock(blockX, blockZ, yAboveSurface);
 			this.surfaceBlockByBlockPos.put(blockX, blockZ, block);
 		}
 		return block;
@@ -321,15 +321,15 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 			int blockX = pos.getX();
 			int blockZ = pos.getZ();
 			
-			if (blockY >= this.placedHeightByColumn.get(blockX, blockZ))
+			if (blockY >= this.yAbovePlacedBlocksByColumn.get(blockX, blockZ))
 			{
-				this.placedHeightByColumn.put(blockX, blockZ, blockY + 1);
+				this.yAbovePlacedBlocksByColumn.put(blockX, blockZ, blockY + 1);
 			}
 			
-			if (blockY >= this.placedHeightNoLeavesByColumn.get(blockX, blockZ)
+			if (blockY >= this.yAbovePlacedNoLeavesByColumn.get(blockX, blockZ)
 				&& Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque().test(blockState))
 			{
-				this.placedHeightNoLeavesByColumn.put(blockX, blockZ, blockY + 1);
+				this.yAbovePlacedNoLeavesByColumn.put(blockX, blockZ, blockY + 1);
 			}
 		}
 		return true;
@@ -361,30 +361,30 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public int getHeight(Heightmap.Types heightmapType, int blockX, int blockZ)
 	{
-		Dh2DPosIntMap placedHeightsByBlockPos;
+		Dh2DPosIntMap yAbovePlacedByBlockPos;
 		if (heightmapType == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES)
 		{
-			placedHeightsByBlockPos = this.placedHeightNoLeavesByColumn;
+			yAbovePlacedByBlockPos = this.yAbovePlacedNoLeavesByColumn;
 		}
 		else
 		{
-			placedHeightsByBlockPos = this.placedHeightByColumn;
+			yAbovePlacedByBlockPos = this.yAbovePlacedBlocksByColumn;
 		}
 		
 		// always the lowest possible height for structures
-		int terrainHeight = Math.max(
-			this.getSurfaceHeight(blockX, blockZ),
-			placedHeightsByBlockPos.get(blockX, blockZ)
+		int yAboveHighestBlock = Math.max(
+			this.getYAboveSurface(blockX, blockZ),
+			yAbovePlacedByBlockPos.get(blockX, blockZ)
 		);
 		
 		boolean ignoreWater = (heightmapType == Heightmap.Types.OCEAN_FLOOR || heightmapType == Heightmap.Types.OCEAN_FLOOR_WG);
 		if (ignoreWater)
 		{
-			return terrainHeight;
+			return yAboveHighestBlock;
 		}
 		else
 		{
-			return Math.max(terrainHeight, this.seaLevel);
+			return Math.max(yAboveHighestBlock, this.seaLevel);
 		}
 	}
 	
@@ -589,17 +589,17 @@ public class DhRoughWorldGenLevel implements WorldGenLevel
 	public interface IHeightGetter
 	{
 		/** @return the block position directly above the solid surface */
-		int getHeight(int blockX, int blockZ);
+		int getYAboveSurface(int blockX, int blockZ);
 	}
 	
 	@FunctionalInterface
 	public interface ISurfaceBlockGetter
 	{
 		/** 
-		 * @param surfaceHeight the block position directly above the surface 
+		 * @param yAboveSurface the block position directly above the surface 
 		 * @return the block at the top of the terrain
 		 */
-		BlockState getSurfaceBlock(int blockX, int blockZ, int surfaceHeight);
+		BlockState getSurfaceBlock(int blockX, int blockZ, int yAboveSurface);
 	}
 	
 	@FunctionalInterface
