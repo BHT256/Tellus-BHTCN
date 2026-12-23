@@ -315,7 +315,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					// trees and structures
 					if (treeColumns != null)
 					{
-						DhRoughBlockColumn treeColumn = treeColumns.get(RoughWorldGenLevel.packColumnPos(blockX, blockZ));
+						DhRoughBlockColumn treeColumn = treeColumns.get(RoughWorldGenLevel.encodeColumnPos(blockX, blockZ));
 						if (treeColumn != null)
 						{
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, waterHeight, biomeWrapper);
@@ -326,10 +326,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						&& !hasStructureBlocks(structures, blockX, blockZ)
 						&& (waterHeight == NO_WATER_HEIGHT || waterHeight - surfaceHeight <= MAX_CANOPY_WATER_DEPTH))
 					{
-						DhRoughBlockColumn treeColumn = this.getCanopyColumn(biomeHolder, blockX, blockZ);
+						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ);
 						if (treeColumn != null)
 						{
-							int heightOffset = (surfaceHeight + levelMinHeight) - DhRoughTreeGenerator.Canopy.GROUND_HEIGHT;
+							int heightOffset = (surfaceHeight + levelMinHeight) - DhRoughTreeGenerator.DhTreeCanopy.GROUND_HEIGHT;
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, waterHeight, biomeWrapper);
 						}
 					}
@@ -529,15 +529,15 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				return blockFinderRequest.blockState;
 			});
 		
-		int widthInChunks = blockWidth / 16;
+		int widthInChunks = blockWidth / LodUtil.CHUNK_WIDTH;
 		treeGenerator.generateTrees(level,
 			chunkPosMinX - 1, chunkPosMinZ - 1,
 			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks);
-		return DhRoughBlockColumn.createColumns(level);
+		return DhRoughBlockColumn.createColumnByEncodedBlockPos(level);
 	}
 	
 	@Nullable
-	private DhRoughBlockColumn getCanopyColumn(Holder<Biome> biomeHolder, int blockX, int blockZ)
+	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ)
 	{
 		DhRoughTreeGenerator treeGenerator = this.genParams.treeGenerator;
 		if (treeGenerator == null)
@@ -545,18 +545,20 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return null;
 		}
 		
-		DhRoughTreeGenerator.Canopy canopy = treeGenerator.getCanopy(biomeHolder, (biome, groundX, groundZ, surfaceHeight) ->
-		{
-			// only called once per biome, so creating a new request each time isn't an issue
-			DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
-			if (blockFinderRequest == null)
+		DhRoughTreeGenerator.DhTreeCanopy canopy = treeGenerator.getCanopy(biomeHolder, 
+			(biome, groundX, groundZ, surfaceHeight) ->
 			{
-				return Blocks.GRASS_BLOCK.defaultBlockState();
+				// only called once per biome, so creating a new request each time isn't an issue
+				DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
+				if (blockFinderRequest == null)
+				{
+					return Blocks.GRASS_BLOCK.defaultBlockState();
+				}
+				blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, surfaceHeight, DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT, 0, 0);
+				return blockFinderRequest.blockState;
 			}
-			blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, surfaceHeight, DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT, 0, 0);
-			return blockFinderRequest.blockState;
-		});
-		return (canopy != null) ? canopy.getColumn(blockX, blockZ) : null;
+		);
+		return (canopy != null) ? canopy.getBlockColumn(blockX, blockZ) : null;
 	}
 	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
 	{

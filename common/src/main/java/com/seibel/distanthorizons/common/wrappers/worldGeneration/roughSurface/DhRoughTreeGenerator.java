@@ -11,6 +11,7 @@ import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.Ro
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
+import com.seibel.distanthorizons.core.util.LodUtil;
 import it.unimi.dsi.fastutil.ints.IntRBTreeSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -64,27 +65,26 @@ public final class DhRoughTreeGenerator
 		.build();
 	
 	/** other steps contain small plants, ores, etc. */
-	private static final int[] TREE_STEPS = new int[]
+	private static final int[] TREE_WORLD_GEN_STEP_ORDINAL = new int[]
 	{
 		GenerationStep.Decoration.SURFACE_STRUCTURES.ordinal(), // ice spikes
 		GenerationStep.Decoration.VEGETAL_DECORATION.ordinal()
 	};
 	
-	/** how far apart to check for biomes, measured in blocks */
-	private static final int BIOME_SAMPLE_SPACING = 8;
+	/** how far apart to check for biomes */
+	private static final int BIOME_SAMPLE_BLOCK_SPACING = 8;
+	
+	private static final Set<PlacedFeature> FEATURE_ERROR_LOGGED_SET = ConcurrentHashMap.newKeySet();
 	
 	
 	private final ServerLevel serverLevel;
 	private final ChunkGenerator chunkGenerator;
 	
 	/** contains every feature, not just trees, since MC uses the index when creating random numbers */
-	private final List<FeatureSorter.StepFeatureData> featuresPerStep;
-	private final Set<PlacedFeature> treeFeatures = new HashSet<>();
+	private final List<FeatureSorter.StepFeatureData> featureDataByStepOrdinal;
+	private final Set<PlacedFeature> treeFeatureSet = new HashSet<>();
 	
-	private final ConcurrentHashMap<Holder<Biome>, Canopy> canopyByBiome = new ConcurrentHashMap<>();
-	
-	/** used to prevent logging the same broken feature over and over */
-	private final Set<PlacedFeature> loggedFeatures = ConcurrentHashMap.newKeySet();
+	private final ConcurrentHashMap<Holder<Biome>, DhTreeCanopy> treeCanopyByBiome = new ConcurrentHashMap<>();
 	
 	
 	
@@ -99,50 +99,61 @@ public final class DhRoughTreeGenerator
 		this.chunkGenerator = chunkGenerator;
 		
 		// this must match ChunkGenerator's constructor, otherwise trees will be in different positions
-		this.featuresPerStep = FeatureSorter.buildFeaturesPerStep(
+		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
+		this.featureDataByStepOrdinal = FeatureSorter.buildFeaturesPerStep(
 			List.copyOf(chunkGenerator.getBiomeSource().possibleBiomes()),
 			(biome) -> chunkGenerator.getBiomeGenerationSettings(biome).features(),
 			true);
 		
-		for (int step : TREE_STEPS)
+		for (int stepOrdinal : TREE_WORLD_GEN_STEP_ORDINAL)
 		{
-			if (step < this.featuresPerStep.size())
+			// skip features that don't include this world gen step
+			if (stepOrdinal >= this.featureDataByStepOrdinal.size())
 			{
-				for (PlacedFeature placedFeature : this.featuresPerStep.get(step).features())
+				continue;
+			}
+			
+			for (PlacedFeature placedFeature : this.featureDataByStepOrdinal.get(stepOrdinal).features())
+			{
+				if (featureContainsTree(placedFeature))
 				{
-					if (containsTree(placedFeature))
-					{
-						this.treeFeatures.add(placedFeature);
-					}
+					this.treeFeatureSet.add(placedFeature);
 				}
 			}
 		}
 	}
-	private static boolean containsTree(PlacedFeature placedFeature)
+	private static boolean featureContainsTree(PlacedFeature placedFeature)
 	{
 		#if MC_VER <= MC_1_21_11
-		return placedFeature.getFeatures().anyMatch((configuredFeature) -> isTree(configuredFeature.feature()));
+		return placedFeature.getFeatures().anyMatch((configuredFeature) -> featureIsTree(configuredFeature.feature()));
 		#elif MC_VER <= MC_26_2_0
-		return placedFeature.getFeatures().anyMatch((configuredFeature) -> isTree(configuredFeature.value().feature()));
+		return placedFeature.getFeatures().anyMatch((configuredFeature) -> featureIsTree(configuredFeature.value().feature()));
 		#else
-		return placedFeature.getFeatures().anyMatch((feature) -> isTree(feature.value()));
+		return placedFeature.getFeatures().anyMatch((feature) -> featureIsTree(feature.value()));
 		#endif
 	}
 	/** also includes tree sized objects */
-	private static boolean isTree(Feature feature)
+	private static boolean featureIsTree(Feature feature)
 	{
 		if (feature instanceof TreeFeature
 			|| feature instanceof AbstractHugeMushroomFeature
 			|| feature instanceof HugeFungusFeature
 			|| feature instanceof ChorusPlantFeature
-			|| feature instanceof SpikeFeature)
+			|| feature instanceof SpikeFeature // ice spikes
+		)
 		{
 			return true;
 		}
 		
-		// mods can add their own tree types, this won't catch everything but is better than nothing 
-		return !(feature instanceof CoralTreeFeature)
-			&& !feature.getClass().getName().startsWith("net.minecraft.")
+		// coral trees can't be handled here since they're underwater
+		if (feature instanceof CoralTreeFeature)
+		{
+			return false;
+		}
+		
+		// try to catch mods added tree types 
+		return 
+			!feature.getClass().getName().startsWith("net.minecraft.")
 			&& feature.getClass().getSimpleName().toLowerCase(Locale.ROOT).contains("tree");
 	}
 	
@@ -161,64 +172,67 @@ public final class DhRoughTreeGenerator
 	 */
 	public void generateTrees(
 		RoughWorldGenLevel level,
-		int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ)
+		// positions are inclusive
+		int minChunkX, int minChunkZ, 
+		int maxChunkX, int maxChunkZ)
 	{
-		WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
-		RoughFeaturePlacer featurePlacer = new RoughFeaturePlacer(level, this.chunkGenerator);
-		Set<Holder<Biome>> biomes = new HashSet<>();
+		WorldgenRandom worldGenRandom = new WorldgenRandom(new XoroshiroRandomSource(0L));
+		DhRoughFeaturePlacer featurePlacer = new DhRoughFeaturePlacer(level, this.chunkGenerator);
+		Set<Holder<Biome>> biomeSet = new HashSet<>();
 		
 		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
 		{
 			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++)
 			{
-				int minBlockX = chunkX * 16;
-				int minBlockZ = chunkZ * 16;
+				int minBlockX = chunkX * LodUtil.CHUNK_WIDTH;
+				int minBlockZ = chunkZ * LodUtil.CHUNK_WIDTH;
 				
-				// each feature double checks its biome, 
-				// so this just needs to find which ones could be here
-				biomes.clear();
-				for (int x = 0; x <= 16; x += BIOME_SAMPLE_SPACING)
+				// Get the biomes present in this chunk.
+				// This is needed so we can confirm the world gen feature
+				// should run for said biome.
+				biomeSet.clear();
+				for (int x = 0; x <= LodUtil.CHUNK_WIDTH; x += BIOME_SAMPLE_BLOCK_SPACING)
 				{
-					for (int z = 0; z <= 16; z += BIOME_SAMPLE_SPACING)
+					for (int z = 0; z <= LodUtil.CHUNK_WIDTH; z += BIOME_SAMPLE_BLOCK_SPACING)
 					{
-						biomes.add(level.getSurfaceBiome(minBlockX + x, minBlockZ + z));
+						biomeSet.add(level.getSurfaceBiome(minBlockX + x, minBlockZ + z));
 					}
 				}
 				
-				this.generateTreesInChunk(level, featurePlacer, random, biomes, minBlockX, minBlockZ);
+				this.generateTreesInChunk(level, featurePlacer, worldGenRandom, biomeSet, minBlockX, minBlockZ);
 			}
 		}
 	}
 	/** this is based on ChunkGenerator.applyBiomeDecoration() */
 	private void generateTreesInChunk(
-		RoughWorldGenLevel level, RoughFeaturePlacer featurePlacer, WorldgenRandom random,
-		Set<Holder<Biome>> biomes, int minBlockX, int minBlockZ)
+		RoughWorldGenLevel level, DhRoughFeaturePlacer featurePlacer, WorldgenRandom random,
+		Set<Holder<Biome>> biomeSet, int minBlockX, int minBlockZ)
 	{
 		BlockPos origin = new BlockPos(minBlockX, level.getMinY(), minBlockZ);
 		long decorationSeed = random.setDecorationSeed(level.getSeed(), minBlockX, minBlockZ);
 		
-		for (int step : TREE_STEPS)
+		for (int stepOrdinal : TREE_WORLD_GEN_STEP_ORDINAL)
 		{
-			if (step >= this.featuresPerStep.size())
+			if (stepOrdinal >= this.featureDataByStepOrdinal.size())
 			{
 				continue;
 			}
-			FeatureSorter.StepFeatureData stepFeatures = this.featuresPerStep.get(step);
+			FeatureSorter.StepFeatureData stepFeatureData = this.featureDataByStepOrdinal.get(stepOrdinal);
 			
-			// sorted since MC generates features in order
+			// features are sorted since MC generates them in order
 			IntRBTreeSet featureIndexes = new IntRBTreeSet();
-			for (Holder<Biome> biome : biomes)
+			for (Holder<Biome> biome : biomeSet)
 			{
-				for (PlacedFeature feature : this.getTreeFeatures(biome, step))
+				for (PlacedFeature feature : this.getTreeFeatures(biome, stepOrdinal))
 				{
-					featureIndexes.add(stepFeatures.indexMapping().applyAsInt(feature));
+					featureIndexes.add(stepFeatureData.indexMapping().applyAsInt(feature));
 				}
 			}
 			
 			for (int featureIndex : featureIndexes)
 			{
-				PlacedFeature feature = stepFeatures.features().get(featureIndex);
-				random.setFeatureSeed(decorationSeed, featureIndex, step);
+				PlacedFeature feature = stepFeatureData.features().get(featureIndex);
+				random.setFeatureSeed(decorationSeed, featureIndex, stepOrdinal);
 				try
 				{
 					featurePlacer.placeWithBiomeCheck(feature, random, origin);
@@ -228,99 +242,107 @@ public final class DhRoughTreeGenerator
 					// the placer may still have positions queued from the failed feature
 					featurePlacer.reset();
 					
-					if (this.loggedFeatures.add(feature))
+					// only log errors for each feature once to prevent spam.
+					if (FEATURE_ERROR_LOGGED_SET.add(feature))
 					{
-						LOGGER.warn("Unable to generate rough feature [" + feature + "], some may be missing from distant LODs until their chunks are generated. Error: [" + e.getMessage() + "].", e);
+						LOGGER.warn("Unable to generate rough feature [" + feature + "], some may be missing from distant LODs until their chunks are generated. This error will only be logged once. Error: [" + e.getMessage() + "].", e);
 					}
 				}
 			}
 		}
 	}
-	private List<PlacedFeature> getTreeFeatures(Holder<Biome> biome, int step)
+	private List<PlacedFeature> getTreeFeatures(Holder<Biome> biome, int stepOrdinal)
 	{
+		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
 		List<HolderSet<PlacedFeature>> biomeFeatures = this.chunkGenerator.getBiomeGenerationSettings(biome).features();
-		if (step >= biomeFeatures.size())
+		if (stepOrdinal >= biomeFeatures.size())
 		{
 			return List.of();
 		}
 		
-		ArrayList<PlacedFeature> features = new ArrayList<>();
-		for (Holder<PlacedFeature> feature : biomeFeatures.get(step))
+		ArrayList<PlacedFeature> featureList = new ArrayList<>();
+		for (Holder<PlacedFeature> feature : biomeFeatures.get(stepOrdinal))
 		{
-			if (this.treeFeatures.contains(feature.value()))
+			if (this.treeFeatureSet.contains(feature.value()))
 			{
-				features.add(feature.value());
+				featureList.add(feature.value());
 			}
 		}
-		return features;
+		return featureList;
 	}
 	
 	//endregion
 	
 	
 	
-	//===============//
+	//================//
 	// biome canopies //
-	//===============//
+	//================//
 	//region
 	
 	/** 
-	 * @param groundGetter returns the surface block for a biome at a given position
+	 * @param groundBlockGetter returns the surface block for a biome at a given position
 	 * @return null if the biome doesn't have any trees 
 	 */
 	@Nullable
-	public Canopy getCanopy(Holder<Biome> biome, IBiomeGroundGetter groundGetter)
+	public DhRoughTreeGenerator.DhTreeCanopy getCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
 	{
-		Canopy canopy = this.canopyByBiome.get(biome);
+		DhTreeCanopy canopy = this.treeCanopyByBiome.get(biome);
 		if (canopy == null)
 		{
-			canopy = this.canopyByBiome.computeIfAbsent(biome, (key) -> this.createCanopy(key, groundGetter));
+			canopy = this.treeCanopyByBiome.computeIfAbsent(biome, (key) -> this.createCanopy(key, groundBlockGetter));
 		}
-		return (canopy != Canopy.EMPTY) ? canopy : null;
+		return (canopy != DhTreeCanopy.EMPTY) ? canopy : null;
 	}
-	private Canopy createCanopy(Holder<Biome> biome, IBiomeGroundGetter groundGetter)
+	private DhTreeCanopy createCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
 	{
 		boolean hasTrees = false;
-		for (int step : TREE_STEPS)
+		for (int stepOrdinal : TREE_WORLD_GEN_STEP_ORDINAL)
 		{
-			hasTrees |= !this.getTreeFeatures(biome, step).isEmpty();
+			hasTrees |= !this.getTreeFeatures(biome, stepOrdinal).isEmpty();
 		}
 		if (!hasTrees)
 		{
-			return Canopy.EMPTY;
+			// returning an empty value makes the dictionary check easier than dealing with nulls
+			return DhTreeCanopy.EMPTY;
 		}
 		
 		
 		// flat terrain that only has this biome
 		RoughWorldGenLevel level = new RoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
-			(blockX, blockZ) -> Canopy.GROUND_HEIGHT,
+			(blockX, blockZ) -> DhTreeCanopy.GROUND_HEIGHT,
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
 		level.setTreeSettings(
 			(quartX, quartY, quartZ) -> biome,
-			(blockX, blockZ, surfaceHeight) -> groundGetter.getGround(biome, blockX, blockZ, surfaceHeight));
+			(blockX, blockZ, surfaceHeight) -> groundBlockGetter.getGround(biome, blockX, blockZ, surfaceHeight));
 		
-		int widthInChunks = Canopy.WIDTH / 16;
-		this.generateTrees(level, 0, 0, widthInChunks - 1, widthInChunks - 1);
+		// generate trees for the whole canopy area
+		int widthInChunks = DhTreeCanopy.WIDTH_IN_BLOCKS / LodUtil.CHUNK_WIDTH;
+		this.generateTrees(level, 
+			0, 0, 
+			widthInChunks - 1, widthInChunks - 1);
 		
 		
 		// wrap trees that went over the edge
 		// so there aren't gaps when this is repeated
-		LongArrayList positions = new LongArrayList(level.getPlacedBlocks().keySet());
-		for (int i = 0; i < positions.size(); i++)
+		LongArrayList blockPositions = new LongArrayList(level.getBlockByEncodedBlockPos().keySet());
+		for (int i = 0; i < blockPositions.size(); i++)
 		{
-			long pos = positions.getLong(i);
-			int wrappedX = BlockPos.getX(pos) & (Canopy.WIDTH - 1);
-			int wrappedZ = BlockPos.getZ(pos) & (Canopy.WIDTH - 1);
-			long wrappedPos = BlockPos.asLong(wrappedX, BlockPos.getY(pos), wrappedZ);
-			if (wrappedPos != pos)
+			long blockPos = blockPositions.getLong(i);
+			int wrappedX = BlockPos.getX(blockPos) & (DhTreeCanopy.WIDTH_IN_BLOCKS - 1);
+			int wrappedZ = BlockPos.getZ(blockPos) & (DhTreeCanopy.WIDTH_IN_BLOCKS - 1);
+			long wrappedPos = BlockPos.asLong(wrappedX, BlockPos.getY(blockPos), wrappedZ);
+			if (wrappedPos != blockPos)
 			{
-				BlockState blockState = level.getPlacedBlocks().remove(pos);
-				level.getPlacedBlocks().putIfAbsent(wrappedPos, blockState);
+				// remove from the far side...
+				BlockState blockState = level.getBlockByEncodedBlockPos().remove(blockPos);
+				// ...and replace the near side if it's air
+				level.getBlockByEncodedBlockPos().putIfAbsent(wrappedPos, blockState);
 			}
 		}
 		
-		return new Canopy(DhRoughBlockColumn.createColumns(level));
+		return new DhTreeCanopy(DhRoughBlockColumn.createColumnByEncodedBlockPos(level));
 	}
 	
 	//endregion
@@ -333,53 +355,66 @@ public final class DhRoughTreeGenerator
 	//region
 	
 	@FunctionalInterface
-	public interface IBiomeGroundGetter
+	public interface IGroundBlockGetter
 	{
 		/** @param surfaceHeight the block position directly above the surface */
 		BlockState getGround(Holder<Biome> biome, int blockX, int blockZ, int surfaceHeight);
 	}
 	
-	/** A repeating area of trees, all on flat ground. */
-	public static final class Canopy
+	/** A repeating area of trees, created on flat ground. */
+	public static final class DhTreeCanopy
 	{
 		/** used for biomes that don't have trees */
-		private static final Canopy EMPTY = new Canopy(new Long2ObjectOpenHashMap<>());
+		private static final DhTreeCanopy EMPTY = new DhTreeCanopy(new Long2ObjectOpenHashMap<>());
 		
-		/** in blocks, must be a power of 2 and a multiple of 16 */
-		private static final int WIDTH = 128;
+		/** must be a power of 2 and a multiple of 16 */
+		private static final int WIDTH_IN_BLOCKS = 128;
 		/** 
 		 * The block position directly above the ground. <br>
 		 * High enough that surface rules use the biome's normal blocks, IE not a beach. 
 		 */
-		public static final int GROUND_HEIGHT = 100;
+		public static final int GROUND_HEIGHT = 100; // TODO should probably be determined via MC's level's sea level
 		
-		private final Long2ObjectOpenHashMap<DhRoughBlockColumn> columnByPos;
+		private final Long2ObjectOpenHashMap<DhRoughBlockColumn> blockColumnByEncodedBlockPos;
 		
 		
 		
-		private Canopy(Long2ObjectOpenHashMap<DhRoughBlockColumn> columnByPos) { this.columnByPos = columnByPos; }
+		//=============//
+		// constructor //
+		//=============//
+		//region constructor
+		
+		private DhTreeCanopy(Long2ObjectOpenHashMap<DhRoughBlockColumn> blockColumnByEncodedBlockPos) 
+		{ this.blockColumnByEncodedBlockPos = blockColumnByEncodedBlockPos; }
+		
+		//endregion constructor
+		
+		
 		
 		/** 
 		 * @return null if there aren't any trees in this column. 
-		 *         Heights are relative to {@link Canopy#GROUND_HEIGHT}.
+		 *         Heights are relative to {@link DhTreeCanopy#GROUND_HEIGHT}.
 		 */
 		@Nullable
-		public DhRoughBlockColumn getColumn(int blockX, int blockZ)
+		public DhRoughBlockColumn getBlockColumn(int blockX, int blockZ)
 		{
 			// offset each tile so there isn't an obvious grid
-			int tileX = Math.floorDiv(blockX, WIDTH);
-			int tileZ = Math.floorDiv(blockZ, WIDTH);
+			int tileX = Math.floorDiv(blockX, WIDTH_IN_BLOCKS);
+			int tileZ = Math.floorDiv(blockZ, WIDTH_IN_BLOCKS);
 			long hash = (tileX * 341873128712L + tileZ * 132897987541L) * 0x9E3779B97F4A7C15L;
 			int offsetX = (int) (hash >>> 57);
 			int offsetZ = (int) (hash >>> 50);
-			return this.columnByPos.get(RoughWorldGenLevel.packColumnPos(
-				(blockX + offsetX) & (WIDTH - 1),
-				(blockZ + offsetZ) & (WIDTH - 1)));
+			
+			int requestBlockX = (blockX + offsetX) & (WIDTH_IN_BLOCKS - 1);
+			int requestBlockZ = (blockZ + offsetZ) & (WIDTH_IN_BLOCKS - 1);
+			long encodedRequestBlockPos = RoughWorldGenLevel.encodeColumnPos(requestBlockX, requestBlockZ);
+			
+			return this.blockColumnByEncodedBlockPos.get(encodedRequestBlockPos);
 		}
 	}
 	
 	/** wraps MC's feature placement, which moved to a separate class in MC 26.3 */
-	private static final class RoughFeaturePlacer
+	private static final class DhRoughFeaturePlacer
 	{
 		private final RoughWorldGenLevel level;
 		private final ChunkGenerator chunkGenerator;
@@ -389,7 +424,7 @@ public final class DhRoughTreeGenerator
 		
 		
 		
-		public RoughFeaturePlacer(RoughWorldGenLevel level, ChunkGenerator chunkGenerator)
+		public DhRoughFeaturePlacer(RoughWorldGenLevel level, ChunkGenerator chunkGenerator)
 		{
 			this.level = level;
 			this.chunkGenerator = chunkGenerator;

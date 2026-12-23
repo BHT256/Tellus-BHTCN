@@ -86,7 +86,7 @@ public final class DhRoughStructure
 	/** should only be called once, before other threads can see this object */
 	public void setBlocks(RoughWorldGenLevel level)
 	{
-		this.columnByPos.putAll(DhRoughBlockColumn.createColumns(level));
+		this.columnByPos.putAll(DhRoughBlockColumn.createColumnByEncodedBlockPos(level));
 		for (DhRoughBlockColumn column : this.columnByPos.values())
 		{
 			this.blockCount += column.heights.length;
