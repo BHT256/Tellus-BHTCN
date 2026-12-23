@@ -64,16 +64,17 @@ import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
 #endif
 
 /**
- * Generates trees and other large plants without needing chunks. <br><br>
+ * Generates trees and some plants (specifically grass and seagrass)
+ * without needing chunks. <br><br>
  * 
  * Has two modes: <br>
- * - {@link DhRoughTreeGenerator#generateTrees}: runs MC's tree generation, 
+ * - {@link DhRoughFoliageGenerator#generateTrees}: runs MC's tree generation, 
  *      which puts most trees where they should be but gets slow for large areas. 
  *      Can also generate ground cover (IE grass, flowers, and seagrass). <br>
- * - {@link DhRoughTreeGenerator#getCanopy}: re-uses a small area of trees for the whole biome,
+ * - {@link DhRoughFoliageGenerator#getCanopy}: re-uses a small area of trees for the whole biome,
  *      which has the correct type and number of trees, but not in the correct position.
  */
-public final class DhRoughTreeGenerator
+public final class DhRoughFoliageGenerator
 {
 	private static final DhLogger LOGGER = new DhLoggerBuilder()
 		.name("LOD World Gen - Rough Trees")
@@ -128,7 +129,7 @@ public final class DhRoughTreeGenerator
 	 * @param levelMinY the lowest block position in the level
 	 * @param levelHeight how many blocks tall the level is
 	 */
-	public DhRoughTreeGenerator(ServerLevel serverLevel, ChunkGenerator chunkGenerator, int levelMinY, int levelHeight)
+	public DhRoughFoliageGenerator(ServerLevel serverLevel, ChunkGenerator chunkGenerator, int levelMinY, int levelHeight)
 	{
 		this.serverLevel = serverLevel;
 		this.chunkGenerator = chunkGenerator;
@@ -380,7 +381,7 @@ public final class DhRoughTreeGenerator
 	 * @return null if the biome doesn't have any trees 
 	 */
 	@Nullable
-	public DhRoughTreeGenerator.DhTreeCanopy getCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
+	public DhRoughFoliageGenerator.DhTreeCanopy getCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
 	{
 		DhTreeCanopy canopy = this.treeCanopyByBiome.get(biome);
 		if (canopy == null)
