@@ -7,14 +7,17 @@ public class DhRoughBlockColumn { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.core.util.LodUtil;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** 
- * A single X/Z position's structure or tree blocks, sorted bottom to top. <br>
+ * A single X/Z position's important/tracked blocks (general tree or structure blocks), 
+ * sorted bottom to top. <br><br>
+ * 
  * Doesn't include terrain blocks.
  */
 public final class DhRoughBlockColumn
@@ -30,9 +33,10 @@ public final class DhRoughBlockColumn
 	 * The block position directly above the surface when these blocks were placed. 
 	 * Should be used instead of the LOD's height, otherwise paths may be buried or floating.
 	 */
-	public final int terrainHeight;
-	/** in block positions, there can be gaps */
-	public final int[] heights;
+	public final int surfaceHeight;
+	
+	/** there can be gaps */
+	public final int[] blockHeights;
 	public final BlockState[] blockStates;
 	
 	
@@ -42,10 +46,10 @@ public final class DhRoughBlockColumn
 	//=============//
 	//region constructor
 	
-	private DhRoughBlockColumn(int terrainHeight, int[] heights, BlockState[] blockStates)
+	private DhRoughBlockColumn(int surfaceHeight, int[] blockHeights, BlockState[] blockStates)
 	{
-		this.terrainHeight = terrainHeight;
-		this.heights = heights;
+		this.surfaceHeight = surfaceHeight;
+		this.blockHeights = blockHeights;
 		this.blockStates = blockStates;
 	}
 	
