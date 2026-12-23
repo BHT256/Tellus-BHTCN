@@ -19,7 +19,7 @@ import com.seibel.distanthorizons.common.wrappers.block.BiomeWrapper;
 import com.seibel.distanthorizons.common.wrappers.block.BlockStateWrapper;
 import com.seibel.distanthorizons.common.wrappers.world.ServerLevelWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.blockFinder.DhRoughSurfaceBlockFinder;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.features.DhRoughFoliageGenerator;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.features.DhRoughTreeGenerator;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughSurfaceHeightFinder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughBlockColumn;
@@ -90,7 +90,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	private static final byte MAX_STRUCTURE_DETAIL_LEVEL = 2;
 	
 	/** 
-	 * Detail levels above this use {@link DhRoughFoliageGenerator#getCanopy} 
+	 * Detail levels above this use {@link DhRoughTreeGenerator#getCanopy} 
 	 * instead of running MC's tree generation for every chunk. <br>
 	 * MC's tree generation is about 1ms per chunk, so using it for detail level 1 would make requests about 3x slower,
 	 * where re-using the canopy is almost free.
@@ -475,13 +475,13 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			minBlockX + blockWidth - 1, minBlockZ + blockWidth - 1);
 	}
 	
-	/** @return null if {@link DhRoughFoliageGenerator#getCanopy} should be used instead */
+	/** @return null if {@link DhRoughTreeGenerator#getCanopy} should be used instead */
 	@Nullable
 	private Dh2DPosObjectMap<DhRoughBlockColumn> generateTrees(
 		int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel,
 		LongArrayList heightmap, IBiomeGetter biomeGetter, List<DhRoughStructure> structures)
 	{
-		DhRoughFoliageGenerator treeGenerator = this.genParams.treeGenerator;
+		DhRoughTreeGenerator treeGenerator = this.genParams.treeGenerator;
 		DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
 		if (treeGenerator == null
 			|| blockFinderRequest == null
@@ -550,13 +550,13 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	@Nullable
 	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ)
 	{
-		DhRoughFoliageGenerator treeGenerator = this.genParams.treeGenerator;
+		DhRoughTreeGenerator treeGenerator = this.genParams.treeGenerator;
 		if (treeGenerator == null)
 		{
 			return null;
 		}
 		
-		DhRoughFoliageGenerator.DhTreeCanopy canopy = treeGenerator.getCanopy(biomeHolder, 
+		DhRoughTreeGenerator.DhTreeCanopy canopy = treeGenerator.getCanopy(biomeHolder, 
 			(biome, groundX, groundZ, yAboveSurface) ->
 			{
 				// only called once per biome, so creating a new request each time isn't an issue
@@ -1087,7 +1087,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		private DhRoughStructureGenerator structureGenerator = null;
 		/** null if this world doesn't have trees */
 		@Nullable
-		private DhRoughFoliageGenerator treeGenerator = null;
+		private DhRoughTreeGenerator treeGenerator = null;
 		
 		public boolean isSuperFlatWorld;
 		public int superFlatHeight = Integer.MIN_VALUE;
@@ -1141,7 +1141,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				try
 				{
 					// the wrapper's "max height" is the level's height in blocks, not the highest block position
-					this.treeGenerator = new DhRoughFoliageGenerator(this.serverLevel, this.chunkGenerator,
+					this.treeGenerator = new DhRoughTreeGenerator(this.serverLevel, this.chunkGenerator,
 						serverLevelWrapper.getMinHeight(), serverLevelWrapper.getMaxHeight());
 				}
 				catch (Exception e)
