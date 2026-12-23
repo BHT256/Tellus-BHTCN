@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.structures;
 
 #if MC_VER <= MC_1_18_2
 
@@ -36,7 +36,7 @@ public final class DhRoughStructure
 	
 	/** null if empty */
 	@Nullable
-	private final BoundingBox boundingBox;
+	private final BoundingBox boundingBox; // this is a MC object that could probably be replaced by our own implementation if it ever breaks/changes
 	/** buildings that need flat ground */
 	private final List<FlatArea> flatAreas;
 	private final Dh2DPosObjectMap<DhRoughBlockColumn> columnByBlockPos = new Dh2DPosObjectMap<>();
@@ -49,18 +49,12 @@ public final class DhRoughStructure
 	//=============//
 	//region
 	
-	private DhRoughStructure(@Nullable BoundingBox boundingBox, List<FlatArea> flatAreas)
-	{
-		this.boundingBox = boundingBox;
-		this.flatAreas = flatAreas;
-	}
-	
 	/** @param boundingBox must contain every block the structure can place */
 	public static DhRoughStructure createWithoutBlocks(StructureStart start, BoundingBox boundingBox)
 	{
 		ArrayList<FlatArea> flatAreas = new ArrayList<>();
 		
-		// other adjustments are only used underground
+		// other TerrainAdjustment are only used underground
 		TerrainAdjustment terrainAdjustment = start.getStructure().terrainAdaptation();
 		if (terrainAdjustment == TerrainAdjustment.BEARD_THIN
 			|| terrainAdjustment == TerrainAdjustment.BEARD_BOX)
@@ -82,9 +76,15 @@ public final class DhRoughStructure
 		
 		return new DhRoughStructure(boundingBox, flatAreas);
 	}
+	private DhRoughStructure(@Nullable BoundingBox boundingBox, List<FlatArea> flatAreas)
+	{
+		this.boundingBox = boundingBox;
+		this.flatAreas = flatAreas;
+	}
+	
 	
 	/** should only be called once, before other threads can see this object */
-	public void setBlocks(DhRoughWorldGenLevel level)
+	public void setBlocksFromLevel(DhRoughWorldGenLevel level)
 	{
 		this.columnByBlockPos.putAll(DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level));
 		for (DhRoughBlockColumn column : this.columnByBlockPos.values())
@@ -113,7 +113,7 @@ public final class DhRoughStructure
 	
 	/** @return null if this structure doesn't have any blocks in the given column */
 	@Nullable
-	public DhRoughBlockColumn getColumn(int blockX, int blockZ) { return this.columnByBlockPos.get(blockX, blockZ); }
+	public DhRoughBlockColumn getBlockColumn(int blockX, int blockZ) { return this.columnByBlockPos.get(blockX, blockZ); }
 	
 	/** 
 	 * MC flattens the ground around some structures (IE villages) 
@@ -136,11 +136,15 @@ public final class DhRoughStructure
 		for (int i = 0; i < this.flatAreas.size(); i++)
 		{
 			FlatArea area = this.flatAreas.get(i);
-			double weight = area.getWeight(blockX, blockZ);
+			double weight = area.getYBlendingWeight(blockX, blockZ);
 			if (weight > 0)
 			{
+				// max weight decides how far the terrain moves toward the flat height
 				maxWeight = Math.max(maxWeight, weight);
+				
 				// prioritize the closest building
+				
+				// weight^4 is used so closer weights are used more than further ones.
 				double priority = weight * weight * weight * weight;
 				weightSum += priority;
 				weightedHeightSum += priority * area.yAboveSurface;
@@ -171,26 +175,46 @@ public final class DhRoughStructure
 		/** the block position directly above the ground */
 		private final int yAboveSurface;
 		
+		
+		
+		// constructor //
+		//region constructor
+		
 		private FlatArea(BoundingBox box, int yAboveSurface)
 		{
 			this.box = box;
 			this.yAboveSurface = yAboveSurface;
 		}
 		
-		/** @return 1 inside the area, smoothly going down to 0 */
-		private double getWeight(int blockX, int blockZ)
+		//endregion constructor
+		
+		
+		
+		// blending //
+		//region blending
+		
+		/** 
+		 * Used to determine how a flat surface will blend into the surrounding terrain.
+		 * @return 1 inside the area, smoothly going down to 0 after {@link #TERRAIN_BLEND_RADIUS} 
+		 */
+		private double getYBlendingWeight(int blockX, int blockZ)
 		{
 			int distanceX = Math.max(0, Math.max(this.box.minX() - blockX, blockX - this.box.maxX()));
 			int distanceZ = Math.max(0, Math.max(this.box.minZ() - blockZ, blockZ - this.box.maxZ()));
-			if (distanceX > TERRAIN_BLEND_RADIUS || distanceZ > TERRAIN_BLEND_RADIUS)
+			
+			// ignore anything outside the blend radius
+			if (distanceX > TERRAIN_BLEND_RADIUS 
+				|| distanceZ > TERRAIN_BLEND_RADIUS)
 			{
 				return 0;
 			}
 			
-			double distance = Math.sqrt(distanceX * distanceX + distanceZ * distanceZ);
-			double percent = Math.max(0, 1 - (distance / (TERRAIN_BLEND_RADIUS + 1)));
+			double distance = Math.sqrt((distanceX * distanceX) + (distanceZ * distanceZ));
+			double percent = Math.max(0, 1 - (distance / (TERRAIN_BLEND_RADIUS + 1))); // TODO explain this math
 			return percent * percent * (3 - 2 * percent);
 		}
+		
+		//endregion blending
 	}
 	
 	//endregion

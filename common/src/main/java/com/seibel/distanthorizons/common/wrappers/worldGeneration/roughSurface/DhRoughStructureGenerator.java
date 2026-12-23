@@ -12,6 +12,7 @@ import com.google.common.cache.CacheBuilder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.RoughChunkGeneratorWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.structures.DhRoughStructure;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -70,7 +71,7 @@ public final class DhRoughStructureGenerator
 	
 	/** MC doesn't allow structures to go farther than this from where they start */
 	private static final int MAX_STRUCTURE_CHUNK_RADIUS = 8;
-	/** some structures place blocks slightly outside their bounding box (IE netherrack around ruined portals) */
+	/** measured in blocks, some structures place blocks slightly outside their bounding box (IE netherrack around ruined portals) */
 	private static final int BOUNDING_BOX_PADDING = 16;
 	
 	/** 
@@ -82,13 +83,14 @@ public final class DhRoughStructureGenerator
 	
 	private final ServerLevel serverLevel;
 	private final ChunkGenerator chunkGenerator;
-	#if MC_VER > MC_1_19_2
-	private final ChunkGeneratorStructureState structureState;
-	#endif
 	private final RandomState randomState;
 	private final long levelSeed;
 	private final StructureTemplateManager templateManager;
 	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
+	
+	#if MC_VER > MC_1_19_2
+	private final ChunkGeneratorStructureState structureState;
+	#endif
 	
 	/** the lowest block position in the level */
 	private final int levelMinY;
@@ -96,20 +98,21 @@ public final class DhRoughStructureGenerator
 	private final int levelMaxY;
 	
 	/** only contains structures that are visible on the surface */
-	private final List<Holder<StructureSet>> surfaceStructureSets;
+	private final List<Holder<StructureSet>> surfaceStructureSetHolders;
 	
 	/** 
-	 * Structures generally cover multiple LODs, so they need to be re-used. 
-	 * Positions where nothing could generate are also stored since that's slow to check.
+	 * Structure generation is slow and can only be run on a single thread
+	 * at a time.
+	 * So we want to try re-using any structures we've already generated if possible.
 	 */
-	private final Cache<StructureKey, DhRoughStructure> structureCache = CacheBuilder.newBuilder()
+	private final Cache<StructureKey, DhRoughStructure> dhStructureCache = CacheBuilder.newBuilder()
 		.expireAfterAccess(2, TimeUnit.MINUTES)
 		.maximumWeight(1_000_000)
 		.weigher((StructureKey key, DhRoughStructure structure) -> structure.getBlockCount() + 100)
 		.build();
 	
 	/** used to prevent logging the same broken structure over and over */
-	private final Set<String> loggedErrors = ConcurrentHashMap.newKeySet();
+	private static final Set<String> LOGGED_STRUCTURE_NAME_SET = ConcurrentHashMap.newKeySet();
 	
 	
 	
@@ -144,6 +147,7 @@ public final class DhRoughStructureGenerator
 		this.templateManager = serverLevel.getStructureTemplateManager();
 		#endif
 		
+		// if this logic ever needs changing, we should look at passing in a ServerLevelWrapper and using it instead
 		#if MC_VER <= MC_1_21_1
 		this.levelMinY = serverLevel.getMinBuildHeight();
 		this.levelMaxY = serverLevel.getMaxBuildHeight() - 1;
@@ -152,21 +156,24 @@ public final class DhRoughStructureGenerator
 		this.levelMaxY = serverLevel.getMaxY();
 		#endif
 		
+		// get the list of surface structures we can generate
 		ArrayList<Holder<StructureSet>> surfaceSets = new ArrayList<>();
-		for (Holder<StructureSet> set : possibleStructureSets)
+		for (Holder<StructureSet> structureSetHolder : possibleStructureSets)
 		{
-			// strongholds are listed as a surface structure even though they're underground
-			// and finding them is very slow
-			boolean isStronghold = (set.value().placement() instanceof ConcentricRingsStructurePlacement);
+			// Skip stronghold generation.
+			// Strongholds are listed as a surface structure even though they're underground
+			// and finding them is very slow.
+			boolean isStronghold = (structureSetHolder.value().placement() instanceof ConcentricRingsStructurePlacement);
 			if (!isStronghold
-				&& set.value().structures().stream().anyMatch((entry) -> isSurfaceStructure(entry.structure().value())))
+				&& structureSetHolder.value().structures().stream().anyMatch((entry) -> isSurfaceStructure(entry.structure().value())))
 			{
-				surfaceSets.add(set);
+				surfaceSets.add(structureSetHolder);
 			}
 		}
-		this.surfaceStructureSets = surfaceSets;
+		this.surfaceStructureSetHolders = surfaceSets;
 	}
-	private static boolean isSurfaceStructure(Structure structure) { return structure.step() == GenerationStep.Decoration.SURFACE_STRUCTURES; }
+	private static boolean isSurfaceStructure(Structure structure) 
+	{ return structure.step() == GenerationStep.Decoration.SURFACE_STRUCTURES; }
 	
 	//endregion
 	
@@ -181,17 +188,18 @@ public final class DhRoughStructureGenerator
 	 * Finds every surface structure that may have blocks in the given area. 
 	 * All positions are inclusive.
 	 */
-	public List<DhRoughStructure> getStructures(int minBlockX, int minBlockZ, int maxBlockX, int maxBlockZ)
+	public List<DhRoughStructure> getStructuresInBounds(int minBlockX, int minBlockZ, int maxBlockX, int maxBlockZ)
 	{
 		int minChunkX = (minBlockX >> 4) - MAX_STRUCTURE_CHUNK_RADIUS;
 		int minChunkZ = (minBlockZ >> 4) - MAX_STRUCTURE_CHUNK_RADIUS;
 		int maxChunkX = (maxBlockX >> 4) + MAX_STRUCTURE_CHUNK_RADIUS;
 		int maxChunkZ = (maxBlockZ >> 4) + MAX_STRUCTURE_CHUNK_RADIUS;
 		
-		List<DhRoughStructure> structures = new ArrayList<>();
-		for (Holder<StructureSet> set : this.surfaceStructureSets)
+		List<DhRoughStructure> structureList = new ArrayList<>();
+		
+		for (Holder<StructureSet> structureSetHolder : this.surfaceStructureSetHolders)
 		{
-			StructurePlacement placement = set.value().placement();
+			StructurePlacement placement = structureSetHolder.value().placement();
 			if (placement instanceof RandomSpreadStructurePlacement spreadPlacement)
 			{
 				// there's only one possible chunk in each grid cell,
@@ -207,7 +215,11 @@ public final class DhRoughStructureGenerator
 						if (chunkX >= minChunkX && chunkX <= maxChunkX
 							&& chunkZ >= minChunkZ && chunkZ <= maxChunkZ)
 						{
-							this.tryAddStructure(structures, set, chunkPos, minBlockX, minBlockZ, maxBlockX, maxBlockZ);
+							this.tryGenerateStructureAndAddToList(
+								structureList, 
+								structureSetHolder, chunkPos, 
+								minBlockX, minBlockZ, maxBlockX, maxBlockZ
+							);
 						}
 					}
 				}
@@ -218,30 +230,39 @@ public final class DhRoughStructureGenerator
 				{
 					for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++)
 					{
-						this.tryAddStructure(structures, set, new ChunkPos(chunkX, chunkZ), minBlockX, minBlockZ, maxBlockX, maxBlockZ);
+						this.tryGenerateStructureAndAddToList(
+							structureList, 
+							structureSetHolder, new ChunkPos(chunkX, chunkZ),
+							minBlockX, minBlockZ, maxBlockX, maxBlockZ
+						);
 					}
 				}
 			}
 		}
-		return structures;
+		
+		return structureList;
 	}
-	private void tryAddStructure(
-		List<DhRoughStructure> structures, 
-		Holder<StructureSet> set, ChunkPos chunkPos,
-		int minBlockX, int minBlockZ, int maxBlockX, int maxBlockZ)
+	private void tryGenerateStructureAndAddToList(
+		List<DhRoughStructure> structureList, 
+		Holder<StructureSet> structureSetHolder, ChunkPos chunkPos,
+		int minBlockX, int minBlockZ, 
+		int maxBlockX, int maxBlockZ)
 	{
-		if (!this.isStructureChunk(set.value().placement(), chunkPos))
+		// should this chunk generate this structure?
+		if (!this.isStructureChunkPos(structureSetHolder.value().placement(), chunkPos))
 		{
 			return;
 		}
 		
-		DhRoughStructure structure = this.getOrGenerate(set, chunkPos);
+		DhRoughStructure structure = this.getOrGenerateStructure(structureSetHolder, chunkPos);
+		
+		// ignore structures outside our bounding box
 		if (structure.intersects(minBlockX, minBlockZ, maxBlockX, maxBlockZ))
 		{
-			structures.add(structure);
+			structureList.add(structure);
 		}
 	}
-	private boolean isStructureChunk(StructurePlacement placement, ChunkPos chunkPos)
+	private boolean isStructureChunkPos(StructurePlacement placement, ChunkPos chunkPos)
 	{
 		#if MC_VER <= MC_1_19_2
 		return placement.isStructureChunk(this.chunkGenerator, this.randomState, this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
@@ -249,38 +270,45 @@ public final class DhRoughStructureGenerator
 		return placement.isStructureChunk(this.structureState, getChunkX(chunkPos), getChunkZ(chunkPos));
 		#endif
 	}
-	
-	private DhRoughStructure getOrGenerate(Holder<StructureSet> set, ChunkPos chunkPos)
+	private DhRoughStructure getOrGenerateStructure(Holder<StructureSet> structureSetHolder, ChunkPos chunkPos)
 	{
-		StructureKey key = new StructureKey(set.value(), chunkPos);
-		DhRoughStructure structure = this.structureCache.getIfPresent(key);
-		if (structure != null)
+		StructureKey key = new StructureKey(structureSetHolder.value(), chunkPos);
+		DhRoughStructure dhStructure = this.dhStructureCache.getIfPresent(key);
+		if (dhStructure != null)
 		{
-			return structure;
+			return dhStructure;
 		}
 		
-		GENERATE_LOCK.lock();
+		GENERATE_LOCK.lock(); // TODO do we have to lock globally or could we lock on the specific structure type?
 		try
 		{
 			// another thread may have finished this structure while we were waiting
-			structure = this.structureCache.getIfPresent(key);
-			if (structure == null)
+			dhStructure = this.dhStructureCache.getIfPresent(key);
+			if (dhStructure == null)
 			{
 				try
 				{
-					DhRoughHeightMap heightGrid = new DhRoughHeightMap(this.heightGetter, this.levelMinY);
-					StructureStart start = this.createStart(set.value(), chunkPos, heightGrid);
-					structure = (start != null) ? this.placeStructure(start, chunkPos, heightGrid) : DhRoughStructure.EMPTY;
+					DhRoughHeightMap dhHeightMap = new DhRoughHeightMap(this.heightGetter, this.levelMinY);
+					StructureStart structureStart = this.createStructureStart(structureSetHolder.value(), chunkPos, dhHeightMap);
+					
+					if (structureStart != null)
+					{
+						dhStructure = this.placeStructure(structureStart, chunkPos, dhHeightMap);
+					}
+					else
+					{
+						dhStructure = DhRoughStructure.EMPTY;
+					}
 				}
 				catch (Exception e)
 				{
-					this.logErrorOnce("structure set [" + getRegisteredName(set) + "]", e);
-					structure = DhRoughStructure.EMPTY;
+					this.logErrorOnce("structure set [" + getStructureRegisteredName(structureSetHolder) + "]", e);
+					dhStructure = DhRoughStructure.EMPTY;
 				}
 				
-				this.structureCache.put(key, structure);
+				this.dhStructureCache.put(key, dhStructure);
 			}
-			return structure;
+			return dhStructure;
 		}
 		finally
 		{
@@ -294,17 +322,15 @@ public final class DhRoughStructureGenerator
 	 * @return null if nothing can generate here 
 	 */
 	@Nullable
-	private StructureStart createStart(StructureSet set, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
+	private StructureStart createStructureStart(StructureSet structureSet, ChunkPos chunkPos, DhRoughHeightMap dhHeightMap)
 	{
-		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, heightGrid);
-		#if MC_VER > MC_26_2_0
-		Climate.Sampler climateSampler = this.randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
-		#endif
+		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, dhHeightMap);
+		
 		
 		#if MC_VER <= MC_26_3_0
 		// this must match ChunkGenerator.createStructures()
 		// otherwise we'd pick different structures
-		ArrayList<StructureSet.StructureSelectionEntry> options = new ArrayList<>(set.structures());
+		ArrayList<StructureSet.StructureSelectionEntry> options = new ArrayList<>(structureSet.structures());
 		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
 		random.setLargeFeatureSeed(this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
 		
@@ -317,7 +343,7 @@ public final class DhRoughStructureGenerator
 		while (!options.isEmpty())
 		{
 			int index = 0;
-			if (set.structures().size() > 1)
+			if (structureSet.structures().size() > 1)
 			{
 				int choice = random.nextInt(totalWeight);
 				for (StructureSet.StructureSelectionEntry option : options)
@@ -361,7 +387,9 @@ public final class DhRoughStructureGenerator
 		}
 		return null;
 		#else
-		StructureStart start = set.tryGenerateStartInChunk(
+		Climate.Sampler climateSampler = this.randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
+		
+		StructureStart start = structureSet.tryGenerateStartInChunk(
 			roughChunkGenerator, this.serverLevel.registryAccess(),
 			this.structureState, chunkPos, this.serverLevel, 
 			this.templateManager, this.serverLevel.dimension(), climateSampler);
@@ -369,59 +397,80 @@ public final class DhRoughStructureGenerator
 		#endif
 	}
 	
-	private DhRoughStructure placeStructure(StructureStart start, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
+	private DhRoughStructure placeStructure(StructureStart structureStart, ChunkPos chunkPos, DhRoughHeightMap dhHeightMap)
 	{
-		List<StructurePiece> pieces = start.getPieces();
-		BoundingBox startBox = start.getBoundingBox();
+		List<StructurePiece> structurePieceList = structureStart.getPieces();
+		
+		BoundingBox startBoundingBox = structureStart.getBoundingBox();
 		// MC normally places one chunk at a time, but we want the whole thing
-		BoundingBox placementBox = new BoundingBox(
-			startBox.minX() - BOUNDING_BOX_PADDING, this.levelMinY + 1, startBox.minZ() - BOUNDING_BOX_PADDING,
-			startBox.maxX() + BOUNDING_BOX_PADDING, this.levelMaxY, startBox.maxZ() + BOUNDING_BOX_PADDING);
+		BoundingBox placementBoundingBox = new BoundingBox(
+			startBoundingBox.minX() - BOUNDING_BOX_PADDING, this.levelMinY + 1, startBoundingBox.minZ() - BOUNDING_BOX_PADDING,
+			startBoundingBox.maxX() + BOUNDING_BOX_PADDING, this.levelMaxY, startBoundingBox.maxZ() + BOUNDING_BOX_PADDING);
 		
-		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
-		random.setLargeFeatureSeed(this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
+		WorldgenRandom worldGenRandom = new WorldgenRandom(new LegacyRandomSource(0L));
+		worldGenRandom.setLargeFeatureSeed(this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
 		
-		DhRoughStructure roughStructure = DhRoughStructure.createWithoutBlocks(start, placementBox);
-		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
+		StructureManager structureManager = this.serverLevel.structureManager();
+		
+		
+		DhRoughStructure dhRoughStructure = DhRoughStructure.createWithoutBlocks(structureStart, placementBoundingBox);
+		DhRoughWorldGenLevel dhWorldGenLevel = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
-			(blockX, blockZ) -> roughStructure.getAdjustedYAboveSurface(blockX, blockZ, heightGrid.getYAboveSurface(blockX, blockZ)),
-			random);
+			(blockX, blockZ) -> dhRoughStructure.getAdjustedYAboveSurface(blockX, blockZ, dhHeightMap.getYAboveSurface(blockX, blockZ)),
+			worldGenRandom);
+		
+		
 		
 		// this is the same as StructureStart.placeInChunk()
 		// except one broken piece won't prevent the rest from generating
-		StructureManager structureManager = this.serverLevel.structureManager();
-		BoundingBox firstBox = pieces.get(0).getBoundingBox();
-		BlockPos referencePos = new BlockPos(firstBox.getCenter().getX(), firstBox.minY(), firstBox.getCenter().getZ());
-		for (StructurePiece piece : pieces)
 		{
-			try
+			BoundingBox firstBoundingBox = structurePieceList.get(0).getBoundingBox();
+			BlockPos referenceBlockPos = new BlockPos(firstBoundingBox.getCenter().getX(), firstBoundingBox.minY(), firstBoundingBox.getCenter().getZ());
+			
+			for (StructurePiece structurePiece : structurePieceList)
 			{
-				piece.postProcess(level, structureManager, this.chunkGenerator, random, placementBox, chunkPos, referencePos);
-			}
-			catch (Exception e)
-			{
-				this.logErrorOnce("structure piece [" + piece.getClass().getName() + "]", e);
+				try
+				{
+					structurePiece.postProcess(dhWorldGenLevel, structureManager, this.chunkGenerator, worldGenRandom, placementBoundingBox, chunkPos, referenceBlockPos);
+				}
+				catch (Exception e)
+				{
+					this.logErrorOnce("structure piece [" + structurePiece.getClass().getName() + "]", e);
+				}
 			}
 		}
 		
 		try
 		{
-			start.getStructure().afterPlace(level, structureManager, this.chunkGenerator, random, placementBox, chunkPos, new PiecesContainer(pieces));
+			structureStart
+				.getStructure()
+				.afterPlace(
+					dhWorldGenLevel, structureManager, 
+					this.chunkGenerator, 
+					worldGenRandom, placementBoundingBox, 
+					chunkPos, new PiecesContainer(structurePieceList)
+				);
 		}
 		catch (Exception e)
 		{
-			this.logErrorOnce("structure [" + start.getStructure().getClass().getName() + "]", e);
+			this.logErrorOnce("structure [" + structureStart.getStructure().getClass().getName() + "]", e);
 		}
 		
-		roughStructure.setBlocks(level);
-		return roughStructure;
+		dhRoughStructure.setBlocksFromLevel(dhWorldGenLevel);
+		return dhRoughStructure;
 	}
 	
-	private void logErrorOnce(String name, Exception e)
+	/**
+	 * In the future we may need to change this in the to handle skipping broken structure pieces
+	 * if we hit the same error multiple times. 
+	 * But in James' brief testing he didn't see any errors so he doesn't have a baseline
+	 * for how important skipping broken pieces would be.
+	 */
+	private void logErrorOnce(String structureName, Exception e)
 	{
-		if (this.loggedErrors.add(name))
+		if (LOGGED_STRUCTURE_NAME_SET.add(structureName))
 		{
-			LOGGER.warn("Unable to fully generate rough " + name + ", it may be missing from distant LODs until its chunks are generated. Error: [" + e.getMessage() + "].", e);
+			LOGGER.warn("Failed to generate rough [" + structureName + "], it may be missing from distant LODs until its chunks are generated. This error will only be logged once per structure. Error: [" + e.getMessage() + "].", e);
 		}
 	}
 	
@@ -451,7 +500,7 @@ public final class DhRoughStructureGenerator
 		#endif
 	}
 	
-	private static String getRegisteredName(Holder<StructureSet> set)
+	private static String getStructureRegisteredName(Holder<StructureSet> set)
 	{
 		#if MC_VER <= MC_1_20_4
 		return set.unwrapKey().map((key) -> key.location().toString()).orElse("[unregistered]");
