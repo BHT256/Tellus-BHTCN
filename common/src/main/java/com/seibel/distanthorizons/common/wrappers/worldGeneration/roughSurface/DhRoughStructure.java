@@ -38,7 +38,7 @@ public final class DhRoughStructure
 	private final BoundingBox boundingBox;
 	/** buildings that need flat ground */
 	private final List<FlatArea> flatAreas;
-	private final Dh2DPosObjectMap<DhRoughBlockColumn> columnByPos = new Dh2DPosObjectMap<>();
+	private final Dh2DPosObjectMap<DhRoughBlockColumn> columnByBlockPos = new Dh2DPosObjectMap<>();
 	private int blockCount = 0;
 	
 	
@@ -85,8 +85,8 @@ public final class DhRoughStructure
 	/** should only be called once, before other threads can see this object */
 	public void setBlocks(RoughWorldGenLevel level)
 	{
-		this.columnByPos.putAll(DhRoughBlockColumn.createColumnsFromPlacedBlocks(level));
-		for (DhRoughBlockColumn column : this.columnByPos.values())
+		this.columnByBlockPos.putAll(DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level));
+		for (DhRoughBlockColumn column : this.columnByBlockPos.values())
 		{
 			this.blockCount += column.heights.length;
 		}
@@ -112,7 +112,7 @@ public final class DhRoughStructure
 	
 	/** @return null if this structure doesn't have any blocks in the given column */
 	@Nullable
-	public DhRoughBlockColumn getColumn(int blockX, int blockZ) { return this.columnByPos.get(blockX, blockZ); }
+	public DhRoughBlockColumn getColumn(int blockX, int blockZ) { return this.columnByBlockPos.get(blockX, blockZ); }
 	
 	/** 
 	 * MC flattens the ground around some structures (IE villages) 

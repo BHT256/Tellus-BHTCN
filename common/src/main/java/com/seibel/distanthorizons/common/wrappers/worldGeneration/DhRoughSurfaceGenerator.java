@@ -20,6 +20,7 @@ import com.seibel.distanthorizons.common.wrappers.block.BlockStateWrapper;
 import com.seibel.distanthorizons.common.wrappers.world.ServerLevelWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.*;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.blockFinder.DhRoughSurfaceBlockFinder;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.features.DhRoughTreeGenerator;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughSurfaceHeightFinder;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -226,7 +227,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			DhRoughSurfaceBlockFinder.Request surfaceBlockRequest = this.genParams.surfaceBlockFinder.createRequest();
 			
 			List<DhRoughStructure> structures = this.getStructures(chunkPosMinX, chunkPosMinZ, width, detailLevel);
-			Dh2DPosObjectMap<DhRoughBlockColumn> treeColumns = this.generateTrees(
+			Dh2DPosObjectMap<DhRoughBlockColumn> treeBlockColumnByBlockPos = this.generateTrees(
 				chunkPosMinX, chunkPosMinZ, width, detailLevel, 
 				heightmap, biomeGetter, structures);
 			
@@ -313,9 +314,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					
 					// trees and structures
-					if (treeColumns != null)
+					if (treeBlockColumnByBlockPos != null)
 					{
-						DhRoughBlockColumn treeColumn = treeColumns.get(blockX, blockZ);
+						DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
 						if (treeColumn != null)
 						{
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, waterHeight, biomeWrapper);
@@ -533,7 +534,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		treeGenerator.generateTrees(level,
 			chunkPosMinX - 1, chunkPosMinZ - 1,
 			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks);
-		return DhRoughBlockColumn.createColumnsFromPlacedBlocks(level);
+		return DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level);
 	}
 	
 	@Nullable

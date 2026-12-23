@@ -59,7 +59,7 @@ public final class DhRoughBlockColumn
 	//region populate
 	
 	/** Groups every block placed in the given level by its X/Z block position. */
-	public static Dh2DPosObjectMap<DhRoughBlockColumn> createColumnsFromPlacedBlocks(RoughWorldGenLevel level)
+	public static Dh2DPosObjectMap<DhRoughBlockColumn> createColumnByBlockPosFromPlacedBlocks(RoughWorldGenLevel level)
 	{
 		// group by column, the tree map sorts each column from bottom to top
 		Dh2DPosObjectMap<Int2ObjectRBTreeMap<BlockState>> blockByHeightByXZPos = new Dh2DPosObjectMap<>();

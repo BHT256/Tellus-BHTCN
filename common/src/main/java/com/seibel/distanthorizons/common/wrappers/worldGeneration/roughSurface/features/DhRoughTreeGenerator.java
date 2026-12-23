@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.features;
 
 #if MC_VER <= MC_1_18_2
 
@@ -8,6 +8,7 @@ public class DhRoughTreeGenerator { }
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.DhRoughBlockColumn;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -327,7 +328,7 @@ public final class DhRoughTreeGenerator
 		// so there aren't gaps when this is repeated
 		level.wrapPlacedBlocks(DhTreeCanopy.WIDTH_IN_BLOCKS);
 		
-		return new DhTreeCanopy(DhRoughBlockColumn.createColumnsFromPlacedBlocks(level));
+		return new DhTreeCanopy(DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level));
 	}
 	
 	//endregion
