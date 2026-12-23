@@ -12,9 +12,8 @@ import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.util.LodUtil;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import it.unimi.dsi.fastutil.ints.IntRBTreeSet;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
@@ -326,23 +325,9 @@ public final class DhRoughTreeGenerator
 		
 		// wrap trees that went over the edge
 		// so there aren't gaps when this is repeated
-		LongArrayList blockPositions = new LongArrayList(level.getBlockByEncodedBlockPos().keySet());
-		for (int i = 0; i < blockPositions.size(); i++)
-		{
-			long blockPos = blockPositions.getLong(i);
-			int wrappedX = BlockPos.getX(blockPos) & (DhTreeCanopy.WIDTH_IN_BLOCKS - 1);
-			int wrappedZ = BlockPos.getZ(blockPos) & (DhTreeCanopy.WIDTH_IN_BLOCKS - 1);
-			long wrappedPos = BlockPos.asLong(wrappedX, BlockPos.getY(blockPos), wrappedZ);
-			if (wrappedPos != blockPos)
-			{
-				// remove from the far side...
-				BlockState blockState = level.getBlockByEncodedBlockPos().remove(blockPos);
-				// ...and replace the near side if it's air
-				level.getBlockByEncodedBlockPos().putIfAbsent(wrappedPos, blockState);
-			}
-		}
+		level.wrapPlacedBlocks(DhTreeCanopy.WIDTH_IN_BLOCKS);
 		
-		return new DhTreeCanopy(DhRoughBlockColumn.createColumnByEncodedBlockPos(level));
+		return new DhTreeCanopy(DhRoughBlockColumn.createColumnsFromPlacedBlocks(level));
 	}
 	
 	//endregion
@@ -365,7 +350,7 @@ public final class DhRoughTreeGenerator
 	public static final class DhTreeCanopy
 	{
 		/** used for biomes that don't have trees */
-		private static final DhTreeCanopy EMPTY = new DhTreeCanopy(new Long2ObjectOpenHashMap<>());
+		private static final DhTreeCanopy EMPTY = new DhTreeCanopy(new Dh2DPosObjectMap<>());
 		
 		/** must be a power of 2 and a multiple of 16 */
 		private static final int WIDTH_IN_BLOCKS = 128;
@@ -375,7 +360,7 @@ public final class DhRoughTreeGenerator
 		 */
 		public static final int GROUND_HEIGHT = 100; // TODO should probably be determined via MC's level's sea level
 		
-		private final Long2ObjectOpenHashMap<DhRoughBlockColumn> blockColumnByEncodedBlockPos;
+		private final Dh2DPosObjectMap<DhRoughBlockColumn> blockColumnByBlockPos;
 		
 		
 		
@@ -384,8 +369,8 @@ public final class DhRoughTreeGenerator
 		//=============//
 		//region constructor
 		
-		private DhTreeCanopy(Long2ObjectOpenHashMap<DhRoughBlockColumn> blockColumnByEncodedBlockPos) 
-		{ this.blockColumnByEncodedBlockPos = blockColumnByEncodedBlockPos; }
+		private DhTreeCanopy(Dh2DPosObjectMap<DhRoughBlockColumn> blockColumnByBlockPos)
+		{ this.blockColumnByBlockPos = blockColumnByBlockPos; }
 		
 		//endregion constructor
 		
@@ -407,9 +392,7 @@ public final class DhRoughTreeGenerator
 			
 			int requestBlockX = (blockX + offsetX) & (WIDTH_IN_BLOCKS - 1);
 			int requestBlockZ = (blockZ + offsetZ) & (WIDTH_IN_BLOCKS - 1);
-			long encodedRequestBlockPos = RoughWorldGenLevel.encodeColumnPos(requestBlockX, requestBlockZ);
-			
-			return this.blockColumnByEncodedBlockPos.get(encodedRequestBlockPos);
+			return this.blockColumnByBlockPos.get(requestBlockX, requestBlockZ);
 		}
 	}
 	

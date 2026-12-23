@@ -8,7 +8,7 @@ public class DhRoughHeightGrid { }
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosIntMap;
 
 /** 
  * Finds the terrain height every few blocks and interpolates the rest,
@@ -23,7 +23,8 @@ public final class DhRoughHeightGrid implements RoughWorldGenLevel.IHeightGetter
 	
 	private final RoughWorldGenLevel.IHeightGetter parent;
 	private final int levelMinHeight;
-	private final Long2IntOpenHashMap heightByPos = new Long2IntOpenHashMap();
+	/** only contains positions on the grid, IE multiples of {@link DhRoughHeightGrid#SPACING} */
+	private final Dh2DPosIntMap heightByGridPos = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	
 	
 	
@@ -31,7 +32,6 @@ public final class DhRoughHeightGrid implements RoughWorldGenLevel.IHeightGetter
 	{
 		this.parent = parent;
 		this.levelMinHeight = levelMinHeight;
-		this.heightByPos.defaultReturnValue(HEIGHT_NOT_FOUND);
 	}
 	
 	
@@ -69,12 +69,11 @@ public final class DhRoughHeightGrid implements RoughWorldGenLevel.IHeightGetter
 	}
 	private int getGridHeight(int gridX, int gridZ)
 	{
-		long key = RoughWorldGenLevel.encodeColumnPos(gridX, gridZ);
-		int height = this.heightByPos.get(key);
+		int height = this.heightByGridPos.get(gridX, gridZ);
 		if (height == HEIGHT_NOT_FOUND)
 		{
 			height = this.parent.getHeight(gridX, gridZ);
-			this.heightByPos.put(key, height);
+			this.heightByGridPos.put(gridX, gridZ, height);
 		}
 		return height;
 	}

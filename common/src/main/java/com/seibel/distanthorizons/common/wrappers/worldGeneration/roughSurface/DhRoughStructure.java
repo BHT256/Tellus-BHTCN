@@ -8,8 +8,7 @@ public class DhRoughStructure { }
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import net.minecraft.world.level.ChunkPos;
+import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -39,7 +38,7 @@ public final class DhRoughStructure
 	private final BoundingBox boundingBox;
 	/** buildings that need flat ground */
 	private final List<FlatArea> flatAreas;
-	private final Long2ObjectOpenHashMap<DhRoughBlockColumn> columnByPos = new Long2ObjectOpenHashMap<>();
+	private final Dh2DPosObjectMap<DhRoughBlockColumn> columnByPos = new Dh2DPosObjectMap<>();
 	private int blockCount = 0;
 	
 	
@@ -86,7 +85,7 @@ public final class DhRoughStructure
 	/** should only be called once, before other threads can see this object */
 	public void setBlocks(RoughWorldGenLevel level)
 	{
-		this.columnByPos.putAll(DhRoughBlockColumn.createColumnByEncodedBlockPos(level));
+		this.columnByPos.putAll(DhRoughBlockColumn.createColumnsFromPlacedBlocks(level));
 		for (DhRoughBlockColumn column : this.columnByPos.values())
 		{
 			this.blockCount += column.heights.length;
@@ -113,7 +112,7 @@ public final class DhRoughStructure
 	
 	/** @return null if this structure doesn't have any blocks in the given column */
 	@Nullable
-	public DhRoughBlockColumn getColumn(int blockX, int blockZ) { return this.columnByPos.get(ChunkPos.pack(blockX, blockZ)); }
+	public DhRoughBlockColumn getColumn(int blockX, int blockZ) { return this.columnByPos.get(blockX, blockZ); }
 	
 	/** 
 	 * MC flattens the ground around some structures (IE villages) 
