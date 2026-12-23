@@ -69,7 +69,7 @@ public final class DhRoughHeightGrid implements RoughWorldGenLevel.IHeightGetter
 	}
 	private int getGridHeight(int gridX, int gridZ)
 	{
-		long key = RoughWorldGenLevel.packColumnPos(gridX, gridZ);
+		long key = RoughWorldGenLevel.encodeColumnPos(gridX, gridZ);
 		int height = this.heightByPos.get(key);
 		if (height == HEIGHT_NOT_FOUND)
 		{

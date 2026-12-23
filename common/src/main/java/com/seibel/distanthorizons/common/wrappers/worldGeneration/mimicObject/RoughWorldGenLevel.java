@@ -177,13 +177,13 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	 * Every block MC placed, including air. <br>
 	 * Keys are from {@link BlockPos#asLong()} 
 	 */
-	public Long2ObjectOpenHashMap<BlockState> getPlacedBlocks() { return this.placedBlocks; }
+	public Long2ObjectOpenHashMap<BlockState> getBlockByEncodedBlockPos() { return this.placedBlocks; }
 	
 	/**
 	 * Packs an X/Z block position into a single long,
 	 * used as the key for every rough generation column map.
 	 */
-	public static long packColumnPos(int blockX, int blockZ)
+	public static long encodeColumnPos(int blockX, int blockZ)
 	{
 		#if MC_VER <= MC_1_21_11
 		return ChunkPos.asLong(blockX, blockZ);
@@ -195,7 +195,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	/** @return the block position directly above the terrain, ignores water and placed blocks */
 	public int getTerrainHeight(int blockX, int blockZ)
 	{
-		long columnKey = packColumnPos(blockX, blockZ);
+		long columnKey = encodeColumnPos(blockX, blockZ);
 		int terrainHeight = this.heightByColumn.get(columnKey);
 		if (terrainHeight == HEIGHT_NOT_FOUND)
 		{
@@ -216,7 +216,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			return GROUND;
 		}
 		
-		long columnKey = packColumnPos(blockX, blockZ);
+		long columnKey = encodeColumnPos(blockX, blockZ);
 		BlockState ground = this.groundByColumn.get(columnKey);
 		if (ground == null)
 		{
@@ -275,7 +275,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		if (this.groundGetter != null
 			&& Heightmap.Types.OCEAN_FLOOR.isOpaque().test(blockState))
 		{
-			long columnKey = packColumnPos(pos.getX(), pos.getZ());
+			long columnKey = encodeColumnPos(pos.getX(), pos.getZ());
 			if (blockY >= this.placedHeightByColumn.get(columnKey))
 			{
 				this.placedHeightByColumn.put(columnKey, blockY + 1);
@@ -316,7 +316,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		Long2IntOpenHashMap placedHeights = (type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES) ? this.placedHeightNoLeavesByColumn : this.placedHeightByColumn;
 		int terrainHeight = Math.max(
 			this.getTerrainHeight(blockX, blockZ),
-			placedHeights.get(packColumnPos(blockX, blockZ))); // always the lowest possible height for structures
+			placedHeights.get(encodeColumnPos(blockX, blockZ))); // always the lowest possible height for structures
 		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
 		return ignoreWater ? terrainHeight : Math.max(terrainHeight, this.seaLevel);
 	}
@@ -416,6 +416,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public int getBrightness(LightLayer layer, BlockPos pos) { return 0; }
 	@Override
 	public int getRawBrightness(BlockPos pos, int darkening) { return 0; }
+	
 	#if MC_VER <= MC_1_21_11
 	/** only used for rendering */
 	@Override
@@ -423,6 +424,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public int getBlockTint(BlockPos pos, ColorResolver colorResolver) { return colorResolver.getColor(this.biomeManager.getBiome(pos).value(), pos.getX(), pos.getZ()); }
 	#endif
+	
 	@Override
 	public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) { return new DifficultyInstance(this.serverLevel.getDifficulty(), 0L, 0L, 0.0f); }
 	
@@ -432,6 +434,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public RandomSource getRandom() { return this.random; }
 	@Override
 	public int getSeaLevel() { return this.seaLevel; }
+	
 	#if MC_VER <= MC_1_21_1
 	@Override
 	public int getMinBuildHeight() { return this.minY; }
@@ -441,6 +444,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public int getMinY() { return this.minY; }
 	#endif
+	
 	@Override
 	public int getHeight() { return this.height; }
 	@Override

@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** 
  * A single X/Z position's structure or tree blocks, sorted bottom to top. <br>
- * Doesn't include the terrain.
+ * Doesn't include terrain blocks.
  */
 public final class DhRoughBlockColumn
 {
@@ -42,7 +42,7 @@ public final class DhRoughBlockColumn
 	//=============//
 	// constructor //
 	//=============//
-	//region
+	//region constructor
 	
 	private DhRoughBlockColumn(int terrainHeight, int[] heights, BlockState[] blockStates)
 	{
@@ -51,63 +51,83 @@ public final class DhRoughBlockColumn
 		this.blockStates = blockStates;
 	}
 	
-	/** 
+	//endregion constructor
+	
+	
+	
+	//==========//
+	// populate //
+	//==========//
+	//region populate
+	
+	/**
 	 * Groups every block placed in the given level by its column. 
-	 * 
-	 * @return keys are from {@link RoughWorldGenLevel#packColumnPos(int, int)} using block positions
+	 *
+	 * @return keys are from {@link RoughWorldGenLevel#encodeColumnPos(int, int)} using block positions
 	 */
-	public static Long2ObjectOpenHashMap<DhRoughBlockColumn> createColumns(RoughWorldGenLevel level)
+	public static Long2ObjectOpenHashMap<DhRoughBlockColumn> createColumnByEncodedBlockPos(RoughWorldGenLevel level)
 	{
 		// group by column
 		Long2ObjectOpenHashMap<LongArrayList> positionsByColumn = new Long2ObjectOpenHashMap<>();
-		for (Long2ObjectMap.Entry<BlockState> entry : level.getPlacedBlocks().long2ObjectEntrySet())
+		for (Long2ObjectMap.Entry<BlockState> pair : level.getBlockByEncodedBlockPos().long2ObjectEntrySet())
 		{
-			long blockPos = entry.getLongKey();
-			int blockX = BlockPos.getX(blockPos);
-			int blockY = BlockPos.getY(blockPos);
-			int blockZ = BlockPos.getZ(blockPos);
+			long encodedBlockPos = pair.getLongKey();
+			BlockState block = pair.getValue();
+			
+			
+			int blockX = BlockPos.getX(encodedBlockPos);
+			int blockY = BlockPos.getY(encodedBlockPos);
+			int blockZ = BlockPos.getZ(encodedBlockPos);
 			
 			int terrainHeight = level.getTerrainHeight(blockX, blockZ);
 			if (blockY < terrainHeight - MAX_BLOCKS_BELOW_SURFACE)
 			{
+				// ignore blocks that are below the surface
 				continue;
 			}
-			if (blockY >= terrainHeight
+			else if (blockY >= terrainHeight
 				&& blockY >= level.getSeaLevel()
-				&& entry.getValue().isAir())
+				&& block.isAir())
 			{
-				// already air
+				// ignore blocks that are already air
 				continue;
 			}
 			
 			positionsByColumn
-				.computeIfAbsent(RoughWorldGenLevel.packColumnPos(blockX, blockZ), (key) -> new LongArrayList())
-				.add(blockPos);
+				.computeIfAbsent(RoughWorldGenLevel.encodeColumnPos(blockX, blockZ), (key) -> new LongArrayList())
+				.add(encodedBlockPos);
 		}
 		
 		// sort and compress
-		Long2ObjectOpenHashMap<DhRoughBlockColumn> columnByPos = new Long2ObjectOpenHashMap<>(positionsByColumn.size());
-		for (Long2ObjectMap.Entry<LongArrayList> entry : positionsByColumn.long2ObjectEntrySet())
+		Long2ObjectOpenHashMap<DhRoughBlockColumn> columnByBlockPos = new Long2ObjectOpenHashMap<>(positionsByColumn.size());
+		for (Long2ObjectMap.Entry<LongArrayList> pair : positionsByColumn.long2ObjectEntrySet())
 		{
-			LongArrayList positions = entry.getValue();
-			positions.sort((a, b) -> Integer.compare(BlockPos.getY(a), BlockPos.getY(b)));
+			long encodedBlockPos = pair.getLongKey();
+			LongArrayList encodedBlockPosList = pair.getValue();
 			
-			int[] heights = new int[positions.size()];
-			BlockState[] blockStates = new BlockState[positions.size()];
+			
+			// sort from bottom to top
+			encodedBlockPosList.sort((a, b) -> Integer.compare(BlockPos.getY(a), BlockPos.getY(b)));
+			
+			int[] heights = new int[encodedBlockPosList.size()];
+			BlockState[] blockStates = new BlockState[encodedBlockPosList.size()];
 			for (int i = 0; i < heights.length; i++)
 			{
-				long blockPos = positions.getLong(i);
+				long blockPos = encodedBlockPosList.getLong(i);
 				heights[i] = BlockPos.getY(blockPos);
-				blockStates[i] = level.getPlacedBlocks().get(blockPos);
+				blockStates[i] = level.getBlockByEncodedBlockPos().get(blockPos);
 			}
 			
-			int terrainHeight = level.getTerrainHeight(ChunkPos.getX(entry.getLongKey()), ChunkPos.getZ(entry.getLongKey()));
-			columnByPos.put(entry.getLongKey(), new DhRoughBlockColumn(terrainHeight, heights, blockStates));
+			int terrainHeight = level.getTerrainHeight(
+				ChunkPos.getX(encodedBlockPos), // TODO why is this using ChunkPos?
+				ChunkPos.getZ(encodedBlockPos)
+			);
+			columnByBlockPos.put(encodedBlockPos, new DhRoughBlockColumn(terrainHeight, heights, blockStates));
 		}
-		return columnByPos;
+		return columnByBlockPos;
 	}
 	
-	//endregion
+	//endregion populate
 	
 	
 	
