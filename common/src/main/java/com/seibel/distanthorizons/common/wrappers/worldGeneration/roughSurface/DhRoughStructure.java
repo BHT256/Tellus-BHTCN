@@ -7,7 +7,7 @@ public class DhRoughStructure { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -83,7 +83,7 @@ public final class DhRoughStructure
 	}
 	
 	/** should only be called once, before other threads can see this object */
-	public void setBlocks(RoughWorldGenLevel level)
+	public void setBlocks(DhRoughWorldGenLevel level)
 	{
 		this.columnByBlockPos.putAll(DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level));
 		for (DhRoughBlockColumn column : this.columnByBlockPos.values())

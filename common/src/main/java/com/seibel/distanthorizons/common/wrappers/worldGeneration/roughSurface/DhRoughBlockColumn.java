@@ -7,8 +7,7 @@ public class DhRoughBlockColumn { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
-import com.seibel.distanthorizons.core.util.LodUtil;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
@@ -63,13 +62,13 @@ public final class DhRoughBlockColumn
 	//region populate
 	
 	/** Groups every block placed in the given level by its X/Z block position. */
-	public static Dh2DPosObjectMap<DhRoughBlockColumn> createColumnByBlockPosFromPlacedBlocks(RoughWorldGenLevel level)
+	public static Dh2DPosObjectMap<DhRoughBlockColumn> createColumnByBlockPosFromPlacedBlocks(DhRoughWorldGenLevel level)
 	{
 		// group by column, the tree map sorts each column from bottom to top
 		Dh2DPosObjectMap<Int2ObjectRBTreeMap<BlockState>> blockByHeightByXZPos = new Dh2DPosObjectMap<>();
 		level.forEachPlacedBlock((blockX, blockY, blockZ, block) ->
 		{
-			int terrainHeight = level.getTerrainHeight(blockX, blockZ);
+			int terrainHeight = level.getSurfaceHeight(blockX, blockZ);
 			if (blockY < terrainHeight - MAX_BLOCKS_BELOW_SURFACE)
 			{
 				// ignore blocks that are below the surface
@@ -102,7 +101,7 @@ public final class DhRoughBlockColumn
 				i++;
 			}
 			
-			int terrainHeight = level.getTerrainHeight(blockX, blockZ);
+			int terrainHeight = level.getSurfaceHeight(blockX, blockZ);
 			columnByBlockPos.put(blockX, blockZ, new DhRoughBlockColumn(terrainHeight, heights, blockStates));
 		});
 		return columnByBlockPos;

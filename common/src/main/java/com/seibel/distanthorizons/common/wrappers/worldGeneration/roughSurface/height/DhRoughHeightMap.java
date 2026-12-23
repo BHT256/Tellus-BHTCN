@@ -7,7 +7,7 @@ public class DhRoughHeightGrid { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosIntMap;
 
 /** 
@@ -16,13 +16,13 @@ import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosIntMap;
  * 
  * Not thread safe.
  */
-public final class DhRoughHeightMap implements RoughWorldGenLevel.IHeightGetter
+public final class DhRoughHeightMap implements DhRoughWorldGenLevel.IHeightGetter
 {
 	/** MC's terrain noise is also interpolated every 4 blocks, so this doesn't lose much detail */
 	private static final int SPACING_IN_BLOCKS = 4;
 	private static final int HEIGHT_NOT_FOUND = Integer.MIN_VALUE;
 	
-	private final RoughWorldGenLevel.IHeightGetter heightGetter;
+	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
 	private final int levelMinHeight;
 	/** only contains positions on the grid, IE multiples of {@link DhRoughHeightMap#SPACING_IN_BLOCKS} */
 	private final Dh2DPosIntMap heightByGridPos = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
@@ -34,7 +34,7 @@ public final class DhRoughHeightMap implements RoughWorldGenLevel.IHeightGetter
 	//=============//
 	//region constructor
 	
-	public DhRoughHeightMap(RoughWorldGenLevel.IHeightGetter heightGetter, int levelMinHeight)
+	public DhRoughHeightMap(DhRoughWorldGenLevel.IHeightGetter heightGetter, int levelMinHeight)
 	{
 		this.heightGetter = heightGetter;
 		this.levelMinHeight = levelMinHeight;

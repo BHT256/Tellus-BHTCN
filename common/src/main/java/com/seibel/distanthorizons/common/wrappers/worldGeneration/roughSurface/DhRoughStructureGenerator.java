@@ -10,7 +10,7 @@ public class DhRoughStructureGenerator { }
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughHeightChunkGenerator;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -77,7 +77,7 @@ public final class DhRoughStructureGenerator
 	private final ChunkGenerator chunkGenerator;
 	private final ChunkGeneratorStructureState structureState;
 	private final StructureTemplateManager templateManager;
-	private final RoughWorldGenLevel.IHeightGetter heightGetter;
+	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
 	
 	/** only contains structures that are visible on the surface */
 	private final List<Holder<StructureSet>> surfaceStructureSets;
@@ -105,7 +105,7 @@ public final class DhRoughStructureGenerator
 	public DhRoughStructureGenerator(
 		ServerLevel serverLevel, ChunkGenerator chunkGenerator, 
 		ChunkGeneratorStructureState structureState, StructureTemplateManager templateManager,
-		RoughWorldGenLevel.IHeightGetter heightGetter)
+		DhRoughWorldGenLevel.IHeightGetter heightGetter)
 	{
 		this.serverLevel = serverLevel;
 		this.chunkGenerator = chunkGenerator;
@@ -317,7 +317,7 @@ public final class DhRoughStructureGenerator
 		random.setLargeFeatureSeed(this.structureState.getLevelSeed(), chunkPos.x(), chunkPos.z());
 		
 		DhRoughStructure roughStructure = DhRoughStructure.createWithoutBlocks(start, placementBox);
-		RoughWorldGenLevel level = new RoughWorldGenLevel(
+		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
 			(blockX, blockZ) -> roughStructure.getAdjustedTerrainHeight(blockX, blockZ, heightGrid.getHeight(blockX, blockZ)),
 			random);

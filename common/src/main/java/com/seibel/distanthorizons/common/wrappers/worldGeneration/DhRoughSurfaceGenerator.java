@@ -56,7 +56,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -492,7 +492,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		
 		// the heightmap doesn't include trees just outside this LOD
 		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findSurfaceHeight, levelMinHeight);
-		RoughWorldGenLevel.IHeightGetter heightGetter = (blockX, blockZ) ->
+		DhRoughWorldGenLevel.IHeightGetter heightGetter = (blockX, blockZ) ->
 		{
 			int relativeX = blockX - minBlockX;
 			int relativeZ = blockZ - minBlockZ;
@@ -510,7 +510,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return getStructureAdjustedTerrainHeight(structures, blockX, blockZ, height);
 		};
 		
-		RoughWorldGenLevel level = new RoughWorldGenLevel(
+		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.genParams.serverLevel, seaLevel, heightGetter,
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
 		level.setTreeSettings(
@@ -527,8 +527,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					getBiomeAtBlockPos(biomeGetter, blockX, surfaceHeight, blockZ),
 					blockX, blockZ, surfaceHeight,
 					(surfaceHeight < seaLevel) ? seaLevel : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
-					level.getTerrainHeight(blockX + 1, blockZ) - level.getTerrainHeight(blockX - 1, blockZ),
-					level.getTerrainHeight(blockX, blockZ + 1) - level.getTerrainHeight(blockX, blockZ - 1));
+					level.getSurfaceHeight(blockX + 1, blockZ) - level.getSurfaceHeight(blockX - 1, blockZ),
+					level.getSurfaceHeight(blockX, blockZ + 1) - level.getSurfaceHeight(blockX, blockZ - 1));
 				return blockFinderRequest.blockState;
 			});
 		

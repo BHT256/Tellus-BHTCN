@@ -7,7 +7,7 @@ public class DhRoughTreeGenerator { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.DhRoughBlockColumn;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -200,7 +200,7 @@ public final class DhRoughTreeGenerator
 	 * Trees can extend outside their chunk, so an extra chunk should be included on each side.
 	 */
 	public void generateTrees(
-		RoughWorldGenLevel level,
+		DhRoughWorldGenLevel level,
 		// positions are inclusive
 		int minChunkX, int minChunkZ, 
 		int maxChunkX, int maxChunkZ)
@@ -234,7 +234,7 @@ public final class DhRoughTreeGenerator
 	}
 	/** this is based on ChunkGenerator.applyBiomeDecoration() */
 	private void generateTreesInChunk(
-		RoughWorldGenLevel level, DhRoughFeaturePlacer featurePlacer, WorldgenRandom random,
+		DhRoughWorldGenLevel level, DhRoughFeaturePlacer featurePlacer, WorldgenRandom random,
 		Set<Holder<Biome>> biomeSet, int minBlockX, int minBlockZ)
 	{
 		BlockPos origin = new BlockPos(minBlockX, level.getMinY(), minBlockZ);
@@ -338,7 +338,7 @@ public final class DhRoughTreeGenerator
 		
 		
 		// flat terrain that only has this biome
-		RoughWorldGenLevel level = new RoughWorldGenLevel(
+		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
 			(blockX, blockZ) -> this.canopyGroundHeight,
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
@@ -425,7 +425,7 @@ public final class DhRoughTreeGenerator
 	/** wraps MC's feature placement, which moved to a separate class in MC 26.3 */
 	private static final class DhRoughFeaturePlacer
 	{
-		private final RoughWorldGenLevel level;
+		private final DhRoughWorldGenLevel level;
 		private final ChunkGenerator chunkGenerator;
 		#if MC_VER > MC_26_2_0
 		private FeaturePlacer featurePlacer;
@@ -433,7 +433,7 @@ public final class DhRoughTreeGenerator
 		
 		
 		
-		public DhRoughFeaturePlacer(RoughWorldGenLevel level, ChunkGenerator chunkGenerator)
+		public DhRoughFeaturePlacer(DhRoughWorldGenLevel level, ChunkGenerator chunkGenerator)
 		{
 			this.level = level;
 			this.chunkGenerator = chunkGenerator;

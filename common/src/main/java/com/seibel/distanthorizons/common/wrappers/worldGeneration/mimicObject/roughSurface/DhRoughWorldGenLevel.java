@@ -8,6 +8,7 @@ public class RoughWorldGenLevel { }
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.chunkFileHandling.ChunkFileReader;
+import com.seibel.distanthorizons.core.util.LodUtil;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosIntMap;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -85,38 +86,39 @@ import org.jspecify.annotations.NonNull;
  * 
  * Not thread safe.
  */
-public class RoughWorldGenLevel implements WorldGenLevel
+public class DhRoughWorldGenLevel implements WorldGenLevel
 {
 	private static final int HEIGHT_NOT_FOUND = Integer.MIN_VALUE;
 	
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	private static final BlockState WATER = Blocks.WATER.defaultBlockState();
-	private static final BlockState GROUND_BLOCK = Blocks.STONE.defaultBlockState();
+	private static final BlockState DEFAULT_SOLID_BLOCK = Blocks.STONE.defaultBlockState();
 	
 	
 	private final ServerLevel serverLevel;
 	private final IHeightGetter heightGetter;
 	private final RandomSource random;
-	/** for MC 26.4 and newer this is null until {@link RoughWorldGenLevel#setTreeSettings} is called */
+	/** for MC 26.4 and newer this is null until {@link DhRoughWorldGenLevel#setTreeSettings} is called */
 	@Nullable
 	private BiomeManager biomeManager;
 	private final int seaLevel;
 	private final int minY;
 	private final int height;
 	
-	private final Dh2DPosIntMap heightByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
+	private final Dh2DPosIntMap surfaceHeightByBlockPos = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	/** Keys are from {@link BlockPos#asLong()} */
 	private final Long2ObjectOpenHashMap<BlockState> placedBlocksByEncodedBlockPos = new Long2ObjectOpenHashMap<>();
 	
 	/** null if the ground and biomes don't matter */
 	@Nullable
-	private RoughWorldGenLevel.IGroundBlockGetter groundBlockGetter = null;
+	private DhRoughWorldGenLevel.ISurfaceBlockGetter surfaceBlockGetter = null;
 	@Nullable
 	private IBiomeGetter biomeGetter = null;
-	private final Dh2DPosObjectMap<BlockState> groundByColumn = new Dh2DPosObjectMap<>();
+	
+	private final Dh2DPosObjectMap<BlockState> surfaceBlockByBlockPos = new Dh2DPosObjectMap<>();
 	/** the block position directly above the highest placed block, only used for trees */
 	private final Dh2DPosIntMap placedHeightByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
-	/** same as {@link RoughWorldGenLevel#placedHeightByColumn} but ignores leaves */
+	/** same as {@link DhRoughWorldGenLevel#placedHeightByColumn} but ignores leaves */
 	private final Dh2DPosIntMap placedHeightNoLeavesByColumn = new Dh2DPosIntMap(HEIGHT_NOT_FOUND);
 	
 	/** some structures require a chunk object, even though they don't use its blocks */
@@ -129,9 +131,9 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	//=============//
 	// constructor //
 	//=============//
-	//region
+	//region constructor
 	
-	public RoughWorldGenLevel(ServerLevel serverLevel, int seaLevel, IHeightGetter heightGetter, RandomSource random)
+	public DhRoughWorldGenLevel(ServerLevel serverLevel, int seaLevel, IHeightGetter heightGetter, RandomSource random)
 	{
 		this.serverLevel = serverLevel;
 		this.seaLevel = seaLevel;
@@ -159,21 +161,21 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	 * Trees need to know what they're growing on and,
 	 * unlike structures, can't be placed on top of each other.
 	 */
-	public void setTreeSettings(IBiomeGetter biomeGetter, IGroundBlockGetter groundGetter)
+	public void setTreeSettings(IBiomeGetter biomeGetter, ISurfaceBlockGetter surfaceBlockGetter)
 	{
 		this.biomeGetter = biomeGetter;
-		this.groundBlockGetter = groundGetter;
+		this.surfaceBlockGetter = surfaceBlockGetter;
 		this.biomeManager = new BiomeManager(biomeGetter::getNoiseBiome, BiomeManager.obfuscateSeed(this.serverLevel.getSeed()));
 	}
 	
-	//endregion
+	//endregion constructor
 	
 	
 	
-	//==================//
-	// setters/mutators //
-	//==================//
-	//region
+	//================//
+	// block wrapping //
+	//================//
+	//region block wrapping
 	
 	/**
 	 * Moves every placed block outside the block positions: 
@@ -200,14 +202,14 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		}
 	}
 	
-	//endregion
+	//endregion block wrapping
 	
 	
 	
 	//=========//
 	// getters //
 	//=========//
-	//region
+	//region getters
 	
 	/** Calls the consumer for every block MC has placed, including air. */
 	public void forEachPlacedBlock(IPlacedBlockConsumer consumer)
@@ -221,28 +223,33 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		}
 	}
 	
-	/** @return the block position directly above the terrain, ignores water and placed blocks */
-	public int getTerrainHeight(int blockX, int blockZ)
+	/** @return the block position directly above the surface, ignores water and placed blocks */
+	public int getSurfaceHeight(int blockX, int blockZ)
 	{
-		int terrainHeight = this.heightByColumn.get(blockX, blockZ);
-		if (terrainHeight == HEIGHT_NOT_FOUND)
+		int surfaceHeight = this.surfaceHeightByBlockPos.get(blockX, blockZ);
+		if (surfaceHeight == HEIGHT_NOT_FOUND)
 		{
-			terrainHeight = this.heightGetter.getHeight(blockX, blockZ);
-			this.heightByColumn.put(blockX, blockZ, terrainHeight);
+			surfaceHeight = this.heightGetter.getHeight(blockX, blockZ);
+			this.surfaceHeightByBlockPos.put(blockX, blockZ, surfaceHeight);
 		}
-		return terrainHeight;
+		return surfaceHeight;
 	}
 	
-	/** should only be called after {@link RoughWorldGenLevel#setTreeSettings} */
+	/** should only be called after {@link DhRoughWorldGenLevel#setTreeSettings} */
 	public Holder<Biome> getSurfaceBiome(int blockX, int blockZ)
 	{ 
+		if (this.biomeGetter == null)
+		{
+			LodUtil.assertNotReach("Attempted to get surface biome before setTreeSettings was called.");
+		}
+		
 		return this.biomeGetter.getNoiseBiome(
 			blockX >> 2, 
-			this.getTerrainHeight(blockX, blockZ) >> 2, 
+			this.getSurfaceHeight(blockX, blockZ) >> 2, 
 			blockZ >> 2); 
 	}
 	
-	//endregion
+	//endregion getters
 	
 	
 	
@@ -266,12 +273,12 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			return AIR;
 		}
 		
-		int terrainHeight = this.getTerrainHeight(pos.getX(), pos.getZ());
-		if (blockY < terrainHeight)
+		int surfaceHeight = this.getSurfaceHeight(pos.getX(), pos.getZ());
+		if (blockY < surfaceHeight)
 		{
-			return (blockY == terrainHeight - 1) 
-				? this.getGround(pos.getX(), pos.getZ(), terrainHeight) 
-				: GROUND_BLOCK;
+			return (blockY == surfaceHeight - 1) 
+				? this.getSurfaceBlock(pos.getX(), pos.getZ(), surfaceHeight) 
+				: DEFAULT_SOLID_BLOCK;
 		}
 		else
 		{
@@ -280,20 +287,20 @@ public class RoughWorldGenLevel implements WorldGenLevel
 				: AIR;
 		}
 	}
-	private BlockState getGround(int blockX, int blockZ, int terrainHeight)
+	private BlockState getSurfaceBlock(int blockX, int blockZ, int surfaceHeight)
 	{
-		if (this.groundBlockGetter == null)
+		if (this.surfaceBlockGetter == null)
 		{
-			return GROUND_BLOCK;
+			return DEFAULT_SOLID_BLOCK;
 		}
 		
-		BlockState ground = this.groundByColumn.get(blockX, blockZ);
-		if (ground == null)
+		BlockState block = this.surfaceBlockByBlockPos.get(blockX, blockZ);
+		if (block == null)
 		{
-			ground = this.groundBlockGetter.getGroundBlock(blockX, blockZ, terrainHeight);
-			this.groundByColumn.put(blockX, blockZ, ground);
+			block = this.surfaceBlockGetter.getSurfaceBlock(blockX, blockZ, surfaceHeight);
+			this.surfaceBlockByBlockPos.put(blockX, blockZ, block);
 		}
-		return ground;
+		return block;
 	}
 	
 	@Override
@@ -308,7 +315,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		
 		this.placedBlocksByEncodedBlockPos.put(pos.asLong(), blockState);
 		
-		if (this.groundBlockGetter != null
+		if (this.surfaceBlockGetter != null
 			&& Heightmap.Types.OCEAN_FLOOR.isOpaque().test(blockState))
 		{
 			int blockX = pos.getX();
@@ -366,7 +373,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		
 		// always the lowest possible height for structures
 		int terrainHeight = Math.max(
-			this.getTerrainHeight(blockX, blockZ),
+			this.getSurfaceHeight(blockX, blockZ),
 			placedHeightsByBlockPos.get(blockX, blockZ)
 		);
 		
@@ -415,7 +422,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	#else
 	/**
 	 * MC 26.4 removed getBiomeManager(), so biome lookups (IE feature biome checks)
-	 * end up here since {@link RoughWorldGenLevel#getChunk} doesn't return a chunk.
+	 * end up here since {@link DhRoughWorldGenLevel#getChunk} doesn't return a chunk.
 	 */
 	@Override
 	public @NonNull Holder<Biome> getUncachedBiome(int blockX, int blockY, int blockZ)
@@ -472,12 +479,14 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public WorldBorder getWorldBorder() { return this.serverLevel.getWorldBorder(); }
 	@Override
 	public LevelLightEngine getLightEngine() { return this.serverLevel.getLightEngine(); }
+	
 	/** 
 	 * MC generates features before lighting, so everything is dark. <br>
 	 * These also prevent us from accessing the server's lighting on the wrong thread. 
 	 */
 	@Override
 	public int getBrightness(LightLayer layer, BlockPos pos) { return 0; }
+	/** @see #getBrightness(LightLayer, BlockPos)  */
 	@Override
 	public int getRawBrightness(BlockPos pos, int darkening) { return 0; }
 	
@@ -584,20 +593,24 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	}
 	
 	@FunctionalInterface
-	public interface IGroundBlockGetter
+	public interface ISurfaceBlockGetter
 	{
 		/** 
 		 * @param surfaceHeight the block position directly above the surface 
 		 * @return the block at the top of the terrain
 		 */
-		BlockState getGroundBlock(int blockX, int blockZ, int surfaceHeight);
+		BlockState getSurfaceBlock(int blockX, int blockZ, int surfaceHeight);
 	}
 	
-	/** wraps MC's biome lookup, whose class name changes between MC versions */
 	@FunctionalInterface
 	public interface IBiomeGetter
 	{
-		/** positions are in quarts, IE block position / 4 */
+		/** 
+		 * positions are in quarts, IE: <br>
+		 * <code>
+		 * block position / 4
+		 * </code>
+		 */
 		Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ);
 	}
 	
