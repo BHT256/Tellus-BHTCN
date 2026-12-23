@@ -1,15 +1,14 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class DhRoughHeightGrid { }
 
 #else
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import net.minecraft.world.level.ChunkPos;
 
 /** 
  * Finds the terrain height every few blocks and interpolates the rest,
@@ -70,7 +69,7 @@ public final class DhRoughHeightGrid implements RoughWorldGenLevel.IHeightGetter
 	}
 	private int getGridHeight(int gridX, int gridZ)
 	{
-		long key = ChunkPos.pack(gridX, gridZ);
+		long key = RoughWorldGenLevel.packColumnPos(gridX, gridZ);
 		int height = this.heightByPos.get(key);
 		if (height == HEIGHT_NOT_FOUND)
 		{

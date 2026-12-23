@@ -53,16 +53,13 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-#if MC_VER > MC_26_2_0
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-#endif
 
 public class DhRoughSurfaceGenerator implements IRoughGenerator
 {
@@ -228,12 +225,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			
 			DhRoughSurfaceBlockFinder.Request surfaceBlockRequest = this.genParams.surfaceBlockFinder.createRequest();
 			
-			#if MC_VER > MC_26_2_0
 			List<DhRoughStructure> structures = this.getStructures(chunkPosMinX, chunkPosMinZ, width, detailLevel);
 			Long2ObjectOpenHashMap<DhRoughBlockColumn> treeColumns = this.generateTrees(
 				chunkPosMinX, chunkPosMinZ, width, detailLevel, 
 				heightmap, biomeGetter, structures);
-			#endif
 			
 			for (int x = 0; x < width; x++)
 			{
@@ -318,10 +313,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					
 					// trees and structures
-					#if MC_VER > MC_26_2_0
 					if (treeColumns != null)
 					{
-						DhRoughBlockColumn treeColumn = treeColumns.get(ChunkPos.pack(blockX, blockZ));
+						DhRoughBlockColumn treeColumn = treeColumns.get(RoughWorldGenLevel.packColumnPos(blockX, blockZ));
 						if (treeColumn != null)
 						{
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, waterHeight, biomeWrapper);
@@ -340,6 +334,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						}
 					}
 					
+					#if MC_VER > MC_26_2_0
 					for (int i = 0; i < structures.size(); i++)
 					{
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
@@ -348,12 +343,12 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, waterHeight, biomeWrapper);
 						}
 					}
+					#endif
 					
 					if (isFrozen)
 					{
 						this.addSnowToTopBlock(apiDataPoints);
 					}
-					#endif
 					
 					pooledFullDataSource.setApiDataPointColumn(x, z, EDhApiWorldGenerationStep.SURFACE, apiDataPoints);
 				}
@@ -448,9 +443,12 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	}
 	
 	
-	#if MC_VER > MC_26_2_0
 	private List<DhRoughStructure> getStructures(int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel)
 	{
+		#if MC_VER <= MC_26_2_0
+		// rough structures are only supported for MC 26.3 and newer
+		return Collections.emptyList();
+		#else
 		DhRoughStructureGenerator structureGenerator = this.genParams.structureGenerator;
 		if (structureGenerator == null
 			|| detailLevel > MAX_STRUCTURE_DETAIL_LEVEL)
@@ -464,6 +462,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		return structureGenerator.getStructures(
 			minBlockX, minBlockZ,
 			minBlockX + blockWidth - 1, minBlockZ + blockWidth - 1);
+		#endif
 	}
 	
 	/** @return null if {@link DhRoughTreeGenerator#getCanopy} should be used instead */
@@ -505,11 +504,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				height = outsideHeightGrid.getHeight(blockX, blockZ);
 			}
 			
-			for (int i = 0; i < structures.size(); i++)
-			{
-				height = structures.get(i).getAdjustedTerrainHeight(blockX, blockZ, height);
-			}
-			return height;
+			return getStructureAdjustedTerrainHeight(structures, blockX, blockZ, height);
 		};
 		
 		RoughWorldGenLevel level = new RoughWorldGenLevel(
@@ -565,6 +560,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	}
 	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
 	{
+		#if MC_VER <= MC_26_2_0
+		// rough structures are only supported for MC 26.3 and newer
+		return false;
+		#else
 		for (int i = 0; i < structures.size(); i++)
 		{
 			if (structures.get(i).getColumn(blockX, blockZ) != null)
@@ -573,6 +572,21 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 		}
 		return false;
+		#endif
+	}
+	/** @param terrainHeight the block position directly above the surface */
+	private static int getStructureAdjustedTerrainHeight(List<DhRoughStructure> structures, int blockX, int blockZ, int terrainHeight)
+	{
+		#if MC_VER <= MC_26_2_0
+		// rough structures are only supported for MC 26.3 and newer
+		return terrainHeight;
+		#else
+		for (int i = 0; i < structures.size(); i++)
+		{
+			terrainHeight = structures.get(i).getAdjustedTerrainHeight(blockX, blockZ, terrainHeight);
+		}
+		return terrainHeight;
+		#endif
 	}
 	private static boolean canSupportCanopy(@Nullable BlockState surfaceBlock)
 	{
@@ -581,7 +595,12 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return false;
 		}
 		
+		#if MC_VER <= MC_1_21_11
+		// closest match to the newer "supports vegetation" tag
+		return surfaceBlock.is(BlockTags.DIRT)
+		#else
 		return surfaceBlock.is(BlockTags.SUPPORTS_VEGETATION)
+		#endif
 			|| surfaceBlock.is(Blocks.SNOW_BLOCK) // snowy mountains
 			|| surfaceBlock.is(Blocks.POWDER_SNOW)
 			|| surfaceBlock.is(Blocks.END_STONE); // chorus plants
@@ -657,8 +676,14 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				continue;
 			}
 			
+			#if MC_VER <= MC_1_21_11
+			boolean cannotSupportSnow = blockState.is(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON);
+			#else
+			boolean cannotSupportSnow = blockState.is(BlockTags.CANNOT_SUPPORT_SNOW_LAYER);
+			#endif
+			
 			if (blockState.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-				&& !blockState.is(BlockTags.CANNOT_SUPPORT_SNOW_LAYER)
+				&& !cannotSupportSnow
 				&& dataPoint.blockStateWrapper != this.snowBlock)
 			{
 				int snowBottomY = dataPoint.topYBlockPos - 1;
@@ -694,7 +719,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 		}
 	}
-	#endif
 	
 	private static long interpHeightFromAdjacentValues(int x, int z, int width, LongArrayList heightmap)
 	{
@@ -846,7 +870,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	//=====================//
 	//region
 	
-	#if MC_VER > MC_26_2_0
 	/** 
 	 * Trees should only be placed on ground found by MC's surface rules,
 	 * the chunk gen fallback is too slow and inaccurate.
@@ -860,7 +883,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		DhRoughSurfaceBlockFinder.Request request = surfaceBlockFinder.createRequest();
 		return surfaceBlockFinder.isUsingSurfaceRules() ? request : null;
 	}
-	#endif
 	
 	/** 
 	 * MC's surface rules expect the height difference between the blocks on either side of the target column.
@@ -1061,10 +1083,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		/** null if this world doesn't have structures */
 		@Nullable
 		private DhRoughStructureGenerator structureGenerator = null;
+		#endif
 		/** null if this world doesn't have trees */
 		@Nullable
 		private DhRoughTreeGenerator treeGenerator = null;
-		#endif
 		
 		public boolean isSuperFlatWorld;
 		public int superFlatHeight = Integer.MIN_VALUE;
@@ -1110,8 +1132,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				serverLevelWrapper, dhChunkGenerator,
 				/*useSurfaceRules*/ !this.isSuperFlatWorld);
 			
-			#if MC_VER > MC_26_2_0
-			
 			if (!this.isSuperFlatWorld
 				&& this.chunkGenerator instanceof NoiseBasedChunkGenerator)
 			{
@@ -1124,6 +1144,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					LOGGER.warn("Unable to set up rough tree generation, trees will be missing from distant LODs until their chunks are generated. Error: [" + e.getMessage() + "].", e);
 				}
 				
+				#if MC_VER > MC_26_2_0
 				if (this.serverLevel.structureManager().shouldGenerateStructures())
 				{
 					this.structureGenerator = new DhRoughStructureGenerator(
@@ -1131,9 +1152,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						this.serverLevel.getChunkSource().getGeneratorState(), this.serverLevel.getStructureTemplateManager(),
 						this.heightFinder::findSurfaceHeight);
 				}
+				#endif
 			}
 			
-			#endif
 			//endregion
 			
 		}
