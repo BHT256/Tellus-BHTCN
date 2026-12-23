@@ -32,6 +32,9 @@ import net.minecraft.world.level.levelgen.feature.ChorusPlantFeature;
 import net.minecraft.world.level.levelgen.feature.CoralTreeFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.HugeFungusFeature;
+import net.minecraft.world.level.levelgen.feature.RandomSelectorFeature;
+import net.minecraft.world.level.levelgen.feature.SimpleBlockFeature;
+import net.minecraft.world.level.levelgen.feature.SimpleRandomSelectorFeature;
 import net.minecraft.world.level.levelgen.feature.SpikeFeature;
 import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
@@ -44,6 +47,18 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+#if MC_VER <= MC_1_21_11
+import net.minecraft.world.level.levelgen.feature.RandomPatchFeature;
+#endif
+
+#if MC_VER <= MC_26_2_0
+import net.minecraft.world.level.levelgen.feature.SeagrassFeature;
+#endif
+
+#if MC_VER > MC_26_1_2
+import net.minecraft.world.level.levelgen.feature.WeightedRandomSelectorFeature;
+#endif
+
 #if MC_VER > MC_26_2_0
 import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
 #endif
@@ -53,7 +68,8 @@ import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
  * 
  * Has two modes: <br>
  * - {@link DhRoughTreeGenerator#generateTrees}: runs MC's tree generation, 
- *      which puts most trees where they should be but gets slow for large areas. <br>
+ *      which puts most trees where they should be but gets slow for large areas. 
+ *      Can also generate ground cover (IE grass, flowers, and seagrass). <br>
  * - {@link DhRoughTreeGenerator#getCanopy}: re-uses a small area of trees for the whole biome,
  *      which has the correct type and number of trees, but not in the correct position.
  */
@@ -64,7 +80,7 @@ public final class DhRoughTreeGenerator
 		.fileLevelConfig(Config.Common.Logging.logWorldGenEventToFile)
 		.build();
 	
-	/** other steps contain small plants, ores, etc. */
+	/** other steps contain ores, lakes, etc. */
 	private static final int[] TREE_WORLD_GEN_STEP_ORDINAL = new int[]
 	{
 		GenerationStep.Decoration.SURFACE_STRUCTURES.ordinal(), // ice spikes
@@ -94,6 +110,8 @@ public final class DhRoughTreeGenerator
 	/** contains every feature, not just trees, since MC uses the index when creating random numbers */
 	private final List<FeatureSorter.StepFeatureData> featureDataByStepOrdinal;
 	private final Set<PlacedFeature> treeFeatureSet = new HashSet<>();
+	/** small plants that sit on the ground, IE grass, flowers, and seagrass */
+	private final Set<PlacedFeature> groundCoverFeatureSet = new HashSet<>();
 	
 	private final ConcurrentHashMap<Holder<Biome>, DhTreeCanopy> treeCanopyByBiome = new ConcurrentHashMap<>();
 	/** the Y level the canopy will be generated at */
@@ -136,6 +154,10 @@ public final class DhRoughTreeGenerator
 				if (featureContainsTree(placedFeature))
 				{
 					this.treeFeatureSet.add(placedFeature);
+				}
+				else if (featureIsOnlyGroundCover(placedFeature))
+				{
+					this.groundCoverFeatureSet.add(placedFeature);
 				}
 			}
 		}
@@ -185,6 +207,44 @@ public final class DhRoughTreeGenerator
 			!feature.getClass().getName().startsWith("net.minecraft.")
 			&& feature.getClass().getSimpleName().toLowerCase(Locale.ROOT).contains("tree");
 	}
+	/** every feature MC runs for this placed feature must be ground cover, otherwise it may place something larger */
+	private static boolean featureIsOnlyGroundCover(PlacedFeature placedFeature)
+	{
+		#if MC_VER <= MC_1_21_11
+		return placedFeature.getFeatures().allMatch((configuredFeature) -> featureIsGroundCover(configuredFeature.feature()));
+		#elif MC_VER <= MC_26_2_0
+		return placedFeature.getFeatures().allMatch((configuredFeature) -> featureIsGroundCover(configuredFeature.value().feature()));
+		#else
+		return placedFeature.getFeatures().allMatch((feature) -> featureIsGroundCover(feature.value()));
+		#endif
+	}
+	/**
+	 * Ground cover is placed with single blocks (IE grass, flowers, and berry bushes),
+	 * selectors and patches are included since they only choose where/which blocks are placed.
+	 */
+	private static boolean featureIsGroundCover(Feature feature)
+	{
+		if (feature instanceof SimpleBlockFeature
+			|| feature instanceof RandomSelectorFeature
+			|| feature instanceof SimpleRandomSelectorFeature)
+		{
+			return true;
+		}
+		
+		// MC 26.1 replaced random patches with placement modifiers
+		// and MC 26.3 replaced seagrass with simple blocks
+		#if MC_VER <= MC_1_21_11
+		return feature instanceof RandomPatchFeature
+			|| feature instanceof SeagrassFeature;
+		#elif MC_VER <= MC_26_1_2
+		return feature instanceof SeagrassFeature;
+		#elif MC_VER <= MC_26_2_0
+		return feature instanceof SeagrassFeature
+			|| feature instanceof WeightedRandomSelectorFeature;
+		#else
+		return feature instanceof WeightedRandomSelectorFeature;
+		#endif
+	}
 	
 	//endregion
 	
@@ -198,12 +258,16 @@ public final class DhRoughTreeGenerator
 	/** 
 	 * Adds trees to the given level for every chunk in the given area. <br>
 	 * Trees can extend outside their chunk, so an extra chunk should be included on each side.
+	 *
+	 * @param includeGroundCover if true grass, flowers, etc. will also be placed,
+	 *                           this is slower and only useful for LODs that render block models.
 	 */
 	public void generateTrees(
 		DhRoughWorldGenLevel level,
 		// positions are inclusive
 		int minChunkX, int minChunkZ, 
-		int maxChunkX, int maxChunkZ)
+		int maxChunkX, int maxChunkZ,
+		boolean includeGroundCover)
 	{
 		WorldgenRandom worldGenRandom = new WorldgenRandom(new XoroshiroRandomSource(0L));
 		DhRoughFeaturePlacer featurePlacer = new DhRoughFeaturePlacer(level, this.chunkGenerator);
@@ -228,14 +292,15 @@ public final class DhRoughTreeGenerator
 					}
 				}
 				
-				this.generateTreesInChunk(level, featurePlacer, worldGenRandom, biomeSet, minBlockX, minBlockZ);
+				this.generateTreesInChunk(level, featurePlacer, worldGenRandom, biomeSet, minBlockX, minBlockZ, includeGroundCover);
 			}
 		}
 	}
 	/** this is based on ChunkGenerator.applyBiomeDecoration() */
 	private void generateTreesInChunk(
 		DhRoughWorldGenLevel level, DhRoughFeaturePlacer featurePlacer, WorldgenRandom random,
-		Set<Holder<Biome>> biomeSet, int minBlockX, int minBlockZ)
+		Set<Holder<Biome>> biomeSet, int minBlockX, int minBlockZ,
+		boolean includeGroundCover)
 	{
 		BlockPos origin = new BlockPos(minBlockX, level.getMinY(), minBlockZ);
 		long decorationSeed = random.setDecorationSeed(level.getSeed(), minBlockX, minBlockZ);
@@ -252,7 +317,7 @@ public final class DhRoughTreeGenerator
 			IntRBTreeSet featureIndexes = new IntRBTreeSet();
 			for (Holder<Biome> biome : biomeSet)
 			{
-				for (PlacedFeature feature : this.getTreeFeatures(biome, stepOrdinal))
+				for (PlacedFeature feature : this.getFeatures(biome, stepOrdinal, includeGroundCover))
 				{
 					featureIndexes.add(stepFeatureData.indexMapping().applyAsInt(feature));
 				}
@@ -280,7 +345,7 @@ public final class DhRoughTreeGenerator
 			}
 		}
 	}
-	private List<PlacedFeature> getTreeFeatures(Holder<Biome> biome, int stepOrdinal)
+	private List<PlacedFeature> getFeatures(Holder<Biome> biome, int stepOrdinal, boolean includeGroundCover)
 	{
 		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
 		List<HolderSet<PlacedFeature>> biomeFeatures = this.chunkGenerator.getBiomeGenerationSettings(biome).features();
@@ -292,7 +357,8 @@ public final class DhRoughTreeGenerator
 		ArrayList<PlacedFeature> featureList = new ArrayList<>();
 		for (Holder<PlacedFeature> feature : biomeFeatures.get(stepOrdinal))
 		{
-			if (this.treeFeatureSet.contains(feature.value()))
+			if (this.treeFeatureSet.contains(feature.value())
+				|| (includeGroundCover && this.groundCoverFeatureSet.contains(feature.value())))
 			{
 				featureList.add(feature.value());
 			}
@@ -328,7 +394,7 @@ public final class DhRoughTreeGenerator
 		boolean hasTrees = false;
 		for (int stepOrdinal : TREE_WORLD_GEN_STEP_ORDINAL)
 		{
-			hasTrees |= !this.getTreeFeatures(biome, stepOrdinal).isEmpty();
+			hasTrees |= !this.getFeatures(biome, stepOrdinal, /*includeGroundCover*/ false).isEmpty();
 		}
 		if (!hasTrees)
 		{
@@ -350,7 +416,9 @@ public final class DhRoughTreeGenerator
 		int widthInChunks = DhTreeCanopy.WIDTH_IN_BLOCKS / LodUtil.CHUNK_WIDTH;
 		this.generateTrees(level, 
 			0, 0, 
-			widthInChunks - 1, widthInChunks - 1);
+			widthInChunks - 1, widthInChunks - 1,
+			// the canopy is only used for LODs that don't render block models
+			/*includeGroundCover*/ false);
 		
 		
 		// wrap trees that went over the edge
