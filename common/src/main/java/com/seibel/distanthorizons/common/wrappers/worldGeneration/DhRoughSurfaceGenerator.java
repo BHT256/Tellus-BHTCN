@@ -438,8 +438,11 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		
 		
 		// air to world height
-		apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveSurface, relativeMaxHeight,
-			BlockStateWrapper.AIR, biomeWrapper));
+		if (relativeYAboveSurface < relativeMaxHeight) // will be equal if the column is solid to the top of the level
+		{
+			apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveSurface, relativeMaxHeight,
+				BlockStateWrapper.AIR, biomeWrapper));
+		}
 	}
 	
 	
@@ -1090,7 +1093,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			// ServerLevel has an incorrect seaLevel getter for MC 1.21.1, so we need to get it from the
 			// chunk generator
 			this.relativeSeaLevel = this.chunkGenerator.getSeaLevel() - serverLevelWrapper.getMinHeight();
-			this.relativeMaxHeight = serverLevelWrapper.getMaxHeight() - serverLevelWrapper.getMinHeight();
+			// the wrapper's "max height" is the level's height in blocks, not the highest block position
+			this.relativeMaxHeight = serverLevelWrapper.getMaxHeight();
 			
 			
 			// superflat worlds don't have the noise functions we normally use
@@ -1109,9 +1113,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			// density setup //
 			//region
 			
+			int maxHeightExclusive = serverLevelWrapper.getMinHeight() + serverLevelWrapper.getMaxHeight();
 			this.heightFinder = new DhRoughSurfaceHeightFinder(
 				this.serverLevel, this.randomState, 
-				serverLevelWrapper.getMinHeight(), serverLevelWrapper.getMaxHeight());
+				serverLevelWrapper.getMinHeight(), maxHeightExclusive);
 			
 			this.surfaceBlockFinder = new DhRoughSurfaceBlockFinder(
 				serverLevelWrapper, dhChunkGenerator,
