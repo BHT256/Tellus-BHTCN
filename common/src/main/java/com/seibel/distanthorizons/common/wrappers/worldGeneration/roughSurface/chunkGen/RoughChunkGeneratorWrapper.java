@@ -8,7 +8,6 @@ public class RoughChunkGeneratorWrapper { }
 #else
 
 import com.mojang.serialization.MapCodec;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;

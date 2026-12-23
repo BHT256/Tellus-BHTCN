@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen;
 
 #if MC_VER <= MC_1_18_2
 
