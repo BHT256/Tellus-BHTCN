@@ -45,7 +45,7 @@ public final class DhRoughHeightMap implements DhRoughWorldGenLevel.IHeightGette
 	
 	
 	@Override
-	public int getHeight(int blockX, int blockZ)
+	public int getYAboveSurface(int blockX, int blockZ)
 	{
 		int gridX = Math.floorDiv(blockX, SPACING_IN_BLOCKS) * SPACING_IN_BLOCKS;
 		int gridZ = Math.floorDiv(blockZ, SPACING_IN_BLOCKS) * SPACING_IN_BLOCKS;
@@ -95,7 +95,7 @@ public final class DhRoughHeightMap implements DhRoughWorldGenLevel.IHeightGette
 		int height = this.heightByGridPos.get(gridX, gridZ);
 		if (height == HEIGHT_NOT_FOUND)
 		{
-			height = this.heightGetter.getHeight(gridX, gridZ);
+			height = this.heightGetter.getYAboveSurface(gridX, gridZ);
 			this.heightByGridPos.put(gridX, gridZ, height);
 		}
 		return height;

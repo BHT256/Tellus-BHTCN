@@ -68,9 +68,9 @@ public class RoughHeightChunkGenerator extends ChunkGenerator
 	
 	private int getRoughHeight(int blockX, int blockZ, Heightmap.Types type)
 	{
-		int terrainHeight = this.heightGetter.getHeight(blockX, blockZ);
+		int yAboveSurface = this.heightGetter.getYAboveSurface(blockX, blockZ);
 		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
-		return ignoreWater ? terrainHeight : Math.max(terrainHeight, this.getSeaLevel());
+		return ignoreWater ? yAboveSurface : Math.max(yAboveSurface, this.getSeaLevel());
 	}
 	
 	#if MC_VER <= MC_26_3_0

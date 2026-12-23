@@ -492,9 +492,9 @@ public final class DhRoughSurfaceBlockFinder
 		public BlockState blockState;
 		public IBlockStateWrapper blockStateWrapper;
 		/** the position directly above the solid surface, may be lower than what was passed in */
-		public int surfaceHeight;
+		public int yAboveSurface;
 		/** the position directly above the water or {@link DhRoughSurfaceBlockFinder#NO_WATER_HEIGHT} */
-		public int waterHeight;
+		public int yAboveWater;
 		/** if false the block was guessed using the chunk gen fallback */
 		public boolean usedSurfaceRules;
 		
@@ -603,15 +603,15 @@ public final class DhRoughSurfaceBlockFinder
 		 * Populates this object's result variables. <br>
 		 * Uses MC's surface rules if possible, otherwise the chunk gen fallback.
 		 *
-		 * @param surfaceHeight the block position directly above the solid surface
-		 * @param waterHeight the block position directly above the water or {@link DhRoughSurfaceBlockFinder#NO_WATER_HEIGHT}
+		 * @param yAboveSurface the block position directly above the solid surface
+		 * @param yAboveWater the block position directly above the water or {@link DhRoughSurfaceBlockFinder#NO_WATER_HEIGHT}
 		 * @param gradientX the height difference between the +X and -X blocks
 		 * @param gradientZ the height difference between the +Z and -Z blocks
 		 */
 		public void findSurfaceBlock(
 			Holder<Biome> biome,
 			int blockX, int blockZ,
-			int surfaceHeight, int waterHeight,
+			int yAboveSurface, int yAboveWater,
 			int gradientX, int gradientZ)
 		{
 			DhRoughSurfaceBlockFinder blockFinder = DhRoughSurfaceBlockFinder.this;
@@ -621,7 +621,7 @@ public final class DhRoughSurfaceBlockFinder
 			{
 				try
 				{
-					this.runSurfaceRules(biome, blockX, blockZ, surfaceHeight, waterHeight, gradientX, gradientZ);
+					this.runSurfaceRules(biome, blockX, blockZ, yAboveSurface, yAboveWater, gradientX, gradientZ);
 					
 					// adjacent columns often have the same block
 					this.blockStateWrapper = BlockStateWrapper.fromBlockState(this.blockState, blockFinder.serverLevelWrapper, this.blockStateWrapper);
@@ -637,8 +637,8 @@ public final class DhRoughSurfaceBlockFinder
 			
 			
 			// chunk gen fallback, doesn't change the surface or water height
-			this.surfaceHeight = surfaceHeight;
-			this.waterHeight = waterHeight;
+			this.yAboveSurface = yAboveSurface;
+			this.yAboveWater = yAboveWater;
 			this.blockStateWrapper = blockFinder.getFallbackSurfaceBlock(
 				BiomeWrapper.getBiomeWrapper(biome, blockFinder.serverLevelWrapper),
 				blockX, blockZ);
@@ -648,15 +648,15 @@ public final class DhRoughSurfaceBlockFinder
 		private void runSurfaceRules(
 			Holder<Biome> biome,
 			int blockX, int blockZ,
-			int surfaceHeight, int waterHeight,
+			int yAboveSurface, int yAboveWater,
 			int gradientX, int gradientZ)
 		{
 			DhRoughSurfaceBlockFinder blockFinder = DhRoughSurfaceBlockFinder.this;
 			
 			this.biome = biome;
 			this.blockState = blockFinder.defaultBlock;
-			this.surfaceHeight = surfaceHeight;
-			this.waterHeight = waterHeight;
+			this.yAboveSurface = yAboveSurface;
+			this.yAboveWater = yAboveWater;
 			
 			#if MC_VER <= MC_26_2_0
 			this.gradientX = gradientX;
@@ -670,7 +670,7 @@ public final class DhRoughSurfaceBlockFinder
 			// walk down until we find a valid surface block (or don't want to dig any deeper)
 			for (int depth = 1; depth <= MAX_BLOCKS_BELOW_SURFACE; depth++)
 			{
-				int blockY = surfaceHeight - depth;
+				int blockY = yAboveSurface - depth;
 				if (blockY < blockFinder.minHeight)
 				{
 					return;
@@ -681,9 +681,9 @@ public final class DhRoughSurfaceBlockFinder
 				// use blocks that can't fall (IE sandstone instead of sand).
 				int stoneDepthBelow = blockY - blockFinder.minHeight + 1;
 				#if MC_VER <= MC_26_1_2
-				this.ruleContext.updateY(depth, stoneDepthBelow, waterHeight, blockX, blockY, blockZ);
+				this.ruleContext.updateY(depth, stoneDepthBelow, yAboveWater, blockX, blockY, blockZ);
 				#else
-				this.ruleContext.updateY(depth, stoneDepthBelow, waterHeight, blockY);
+				this.ruleContext.updateY(depth, stoneDepthBelow, yAboveWater, blockY);
 				#endif
 				
 				BlockState foundState = this.ruleEvaluator.tryApply(blockX, blockY, blockZ);
@@ -699,16 +699,16 @@ public final class DhRoughSurfaceBlockFinder
 				if (!foundState.isAir() && !isWater)
 				{
 					this.blockState = foundState;
-					this.surfaceHeight = blockY + 1;
+					this.yAboveSurface = blockY + 1;
 					return;
 				}
 				
 				if (isWater
-					&& this.waterHeight == NO_WATER_HEIGHT)
+					&& this.yAboveWater == NO_WATER_HEIGHT)
 				{
-					this.waterHeight = blockY + 1;
+					this.yAboveWater = blockY + 1;
 				}
-				this.surfaceHeight = blockY;
+				this.yAboveSurface = blockY;
 			}
 		}
 		

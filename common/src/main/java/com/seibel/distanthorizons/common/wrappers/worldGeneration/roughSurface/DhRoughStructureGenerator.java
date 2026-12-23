@@ -319,7 +319,7 @@ public final class DhRoughStructureGenerator
 		DhRoughStructure roughStructure = DhRoughStructure.createWithoutBlocks(start, placementBox);
 		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
-			(blockX, blockZ) -> roughStructure.getAdjustedTerrainHeight(blockX, blockZ, heightGrid.getHeight(blockX, blockZ)),
+			(blockX, blockZ) -> roughStructure.getAdjustedYAboveSurface(blockX, blockZ, heightGrid.getYAboveSurface(blockX, blockZ)),
 			random);
 		
 		// this is the same as StructureStart.placeInChunk()

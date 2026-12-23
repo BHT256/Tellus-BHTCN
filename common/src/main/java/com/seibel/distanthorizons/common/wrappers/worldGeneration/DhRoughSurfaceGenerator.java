@@ -184,7 +184,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					int blockX = chunkPosMinX * 16 + (x * BitShiftUtil.powerOfTwo(detailLevel));
 					int blockZ = chunkPosMinZ * 16 + (z * BitShiftUtil.powerOfTwo(detailLevel));
 					
-					int maxHeight = findSurfaceHeight(this.genParams, blockX, blockZ);
+					int maxHeight = findYAboveSurface(this.genParams, blockX, blockZ);
 					maxHeight -= this.serverLevelWrapper.getMinHeight(); // convert to level relative position
 					
 					heightmap.set(x + width * z, maxHeight);
@@ -242,29 +242,29 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					
 					// surface height
-					int surfaceHeight = (int) heightmap.getLong(x + width * z);
+					int relativeYAboveSurface = (int) heightmap.getLong(x + width * z);
 					#if MC_VER > MC_26_2_0
 					for (int i = 0; i < structures.size(); i++)
 					{
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
-							surfaceHeight = structureColumn.surfaceHeight - levelMinHeight;
+							relativeYAboveSurface = structureColumn.yAboveSurface - levelMinHeight;
 						}
 						else
 						{
 							// flatten the ground around buildings
-							surfaceHeight = structures.get(i).getAdjustedTerrainHeight(blockX, blockZ, surfaceHeight + levelMinHeight) - levelMinHeight;
+							relativeYAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, relativeYAboveSurface + levelMinHeight) - levelMinHeight;
 						}
 					}
 					#endif
 					
 					// water height
-					int waterHeight = NO_WATER_HEIGHT;
-					if (surfaceHeight < this.genParams.relativeSeaLevel)
+					int relativeYAboveWater = NO_WATER_HEIGHT;
+					if (relativeYAboveSurface < this.genParams.relativeSeaLevel)
 					{
 						// if the surface is 
-						waterHeight = this.genParams.relativeSeaLevel;
+						relativeYAboveWater = this.genParams.relativeSeaLevel;
 					}
 					
 					
@@ -272,7 +272,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					Holder<Biome> biomeHolder = getBiomeAtBlockPos(
 						biomeGetter,
 						blockX,
-						surfaceHeight + levelMinHeight, // convert from level relative to block position
+						relativeYAboveSurface + levelMinHeight, // convert from level relative to block position
 						blockZ);
 					IBiomeWrapper biomeWrapper = BiomeWrapper.getBiomeWrapper(biomeHolder, this.serverLevelWrapper);
 					
@@ -281,16 +281,16 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					surfaceBlockRequest.findSurfaceBlock(
 						biomeHolder,
 						blockX, blockZ,
-						surfaceHeight + levelMinHeight,
-						(waterHeight != NO_WATER_HEIGHT) ? (waterHeight + levelMinHeight) : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
+						relativeYAboveSurface + levelMinHeight,
+						(relativeYAboveWater != NO_WATER_HEIGHT) ? (relativeYAboveWater + levelMinHeight) : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
 						getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ true),
 						getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ false));
 					
 					// the surface may have been lowered and/or covered with water
-					surfaceHeight = surfaceBlockRequest.surfaceHeight - levelMinHeight;
-					if (surfaceBlockRequest.waterHeight != DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT)
+					relativeYAboveSurface = surfaceBlockRequest.yAboveSurface - levelMinHeight;
+					if (surfaceBlockRequest.yAboveWater != DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT)
 					{
-						waterHeight = surfaceBlockRequest.waterHeight - levelMinHeight;
+						relativeYAboveWater = surfaceBlockRequest.yAboveWater - levelMinHeight;
 					}
 					IBlockStateWrapper surfaceBlock = surfaceBlockRequest.blockStateWrapper;
 					
@@ -302,14 +302,14 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					boolean isFrozen = this.isColumnFrozen(
 						biomeHolder, surfaceBlock,
 						blockX, blockZ,
-						surfaceHeight, waterHeight);
+						relativeYAboveSurface, relativeYAboveWater);
 					#endif
 					
 					
 					// populate datasource
 					this.populateApiDataPoints(
 						apiDataPoints, 
-						waterHeight, surfaceHeight, 
+						relativeYAboveWater, relativeYAboveSurface, 
 						isFrozen, surfaceBlock, biomeWrapper, 
 						this.genParams.relativeMaxHeight);
 					
@@ -320,20 +320,20 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
 						if (treeColumn != null)
 						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, waterHeight, biomeWrapper);
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, relativeYAboveWater, biomeWrapper);
 						}
 					}
 					else if (surfaceBlockRequest.usedSurfaceRules
 						&& canSupportCanopy(surfaceBlockRequest.blockState)
 						&& !hasStructureBlocks(structures, blockX, blockZ)
-						&& (waterHeight == NO_WATER_HEIGHT || waterHeight - surfaceHeight <= MAX_CANOPY_WATER_DEPTH))
+						&& (relativeYAboveWater == NO_WATER_HEIGHT || relativeYAboveWater - relativeYAboveSurface <= MAX_CANOPY_WATER_DEPTH))
 					{
 						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ);
 						if (treeColumn != null)
 						{
 							// the canopy was generated on flat ground, move it to this column's height
-							int heightOffset = (surfaceHeight + levelMinHeight) - treeColumn.surfaceHeight;
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, waterHeight, biomeWrapper);
+							int heightOffset = (relativeYAboveSurface + levelMinHeight) - treeColumn.yAboveSurface;
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, relativeYAboveWater, biomeWrapper);
 						}
 					}
 					
@@ -343,7 +343,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, waterHeight, biomeWrapper);
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper);
 						}
 					}
 					#endif
@@ -368,7 +368,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	}
 	private void populateApiDataPoints(
 		ArrayList<DhApiTerrainDataPoint> apiDataPoints, 
-		int waterHeight, int surfaceHeight, 
+		int relativeYAboveWater, int relativeYAboveSurface, 
 		boolean isFrozen, 
 		IBlockStateWrapper surfaceBlock, IBiomeWrapper biomeWrapper, 
 		int relativeMaxHeight)
@@ -379,9 +379,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		
 		// surface light
 		int surfaceSkyLight = LodUtil.MAX_MC_LIGHT;
-		if (waterHeight != NO_WATER_HEIGHT)
+		if (relativeYAboveWater != NO_WATER_HEIGHT)
 		{
-			surfaceSkyLight -= (waterHeight - surfaceHeight);
+			surfaceSkyLight -= (relativeYAboveWater - relativeYAboveSurface);
 			if (surfaceSkyLight < LodUtil.MIN_MC_LIGHT)
 			{
 				surfaceSkyLight = LodUtil.MIN_MC_LIGHT;
@@ -398,50 +398,50 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		
 		
 		// surface
-		if (surfaceHeight != 0) // will be 0 the column is only air (ie The End)
+		if (relativeYAboveSurface != 0) // will be 0 the column is only air (ie The End)
 		{
-			apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, surfaceBlock.getLightEmission(), surfaceSkyLight, 0, surfaceHeight,
+			apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, surfaceBlock.getLightEmission(), surfaceSkyLight, 0, relativeYAboveSurface,
 				surfaceBlock, biomeWrapper));
 		}
 		
 		
 		// water
-		if (waterHeight != NO_WATER_HEIGHT)
+		if (relativeYAboveWater != NO_WATER_HEIGHT)
 		{
 			if (isFrozen)
 			{
-				int waterHeightDiff = (waterHeight - surfaceHeight);
+				int waterHeightDiff = (relativeYAboveWater - relativeYAboveSurface);
 				if (waterHeightDiff >= 2)
 				{
 					// under-ice water
-					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT - 1, surfaceHeight, waterHeight - 1,
+					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT - 1, relativeYAboveSurface, relativeYAboveWater - 1,
 						this.waterBlock, biomeWrapper));
 					
 					// surface ice
-					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, waterHeight - 1, waterHeight,
+					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveWater - 1, relativeYAboveWater,
 						this.iceBlock, biomeWrapper));
 				}
 				else if (waterHeightDiff == 1)
 				{
 					// ice 
-					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, surfaceHeight, waterHeight,
+					apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveSurface, relativeYAboveWater,
 						this.iceBlock, biomeWrapper));
 				}
 			}
 			else
 			{
-				apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, surfaceHeight, waterHeight,
+				apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveSurface, relativeYAboveWater,
 					this.waterBlock, biomeWrapper));
 			}
 			
 			
 			// update the surface height for the air step
-			surfaceHeight = waterHeight;
+			relativeYAboveSurface = relativeYAboveWater;
 		}
 		
 		
 		// air to world height
-		apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, surfaceHeight, relativeMaxHeight,
+		apiDataPoints.add(DhApiTerrainDataPoint.create((byte) 0, 0, LodUtil.MAX_MC_LIGHT, relativeYAboveSurface, relativeMaxHeight,
 			BlockStateWrapper.AIR, biomeWrapper));
 	}
 	
@@ -491,7 +491,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		int seaLevel = this.genParams.chunkGenerator.getSeaLevel();
 		
 		// the heightmap doesn't include trees just outside this LOD
-		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findSurfaceHeight, levelMinHeight);
+		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findYAboveSurface, levelMinHeight);
 		DhRoughWorldGenLevel.IHeightGetter heightGetter = (blockX, blockZ) ->
 		{
 			int relativeX = blockX - minBlockX;
@@ -504,10 +504,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 			else
 			{
-				height = outsideHeightGrid.getHeight(blockX, blockZ);
+				height = outsideHeightGrid.getYAboveSurface(blockX, blockZ);
 			}
 			
-			return getStructureAdjustedTerrainHeight(structures, blockX, blockZ, height);
+			return getStructureAdjustedYAboveSurface(structures, blockX, blockZ, height);
 		};
 		
 		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
@@ -515,7 +515,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
 		level.setTreeSettings(
 			biomeGetter::getNoiseBiome,
-			(blockX, blockZ, surfaceHeight) ->
+			(blockX, blockZ, yAboveSurface) ->
 			{
 				if (hasStructureBlocks(structures, blockX, blockZ))
 				{
@@ -524,11 +524,11 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				}
 				
 				blockFinderRequest.findSurfaceBlock(
-					getBiomeAtBlockPos(biomeGetter, blockX, surfaceHeight, blockZ),
-					blockX, blockZ, surfaceHeight,
-					(surfaceHeight < seaLevel) ? seaLevel : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
-					level.getSurfaceHeight(blockX + 1, blockZ) - level.getSurfaceHeight(blockX - 1, blockZ),
-					level.getSurfaceHeight(blockX, blockZ + 1) - level.getSurfaceHeight(blockX, blockZ - 1));
+					getBiomeAtBlockPos(biomeGetter, blockX, yAboveSurface, blockZ),
+					blockX, blockZ, yAboveSurface,
+					(yAboveSurface < seaLevel) ? seaLevel : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
+					level.getYAboveSurface(blockX + 1, blockZ) - level.getYAboveSurface(blockX - 1, blockZ),
+					level.getYAboveSurface(blockX, blockZ + 1) - level.getYAboveSurface(blockX, blockZ - 1));
 				return blockFinderRequest.blockState;
 			});
 		
@@ -549,7 +549,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		}
 		
 		DhRoughTreeGenerator.DhTreeCanopy canopy = treeGenerator.getCanopy(biomeHolder, 
-			(biome, groundX, groundZ, surfaceHeight) ->
+			(biome, groundX, groundZ, yAboveSurface) ->
 			{
 				// only called once per biome, so creating a new request each time isn't an issue
 				DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
@@ -557,7 +557,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				{
 					return Blocks.GRASS_BLOCK.defaultBlockState();
 				}
-				blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, surfaceHeight, DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT, 0, 0);
+				blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, yAboveSurface, DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT, 0, 0);
 				return blockFinderRequest.blockState;
 			}
 		);
@@ -579,18 +579,18 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		return false;
 		#endif
 	}
-	/** @param terrainHeight the block position directly above the surface */
-	private static int getStructureAdjustedTerrainHeight(List<DhRoughStructure> structures, int blockX, int blockZ, int terrainHeight)
+	/** @param yAboveSurface the block position directly above the surface */
+	private static int getStructureAdjustedYAboveSurface(List<DhRoughStructure> structures, int blockX, int blockZ, int yAboveSurface)
 	{
 		#if MC_VER <= MC_26_2_0
 		// rough structures are only supported for MC 26.3 and newer
-		return terrainHeight;
+		return yAboveSurface;
 		#else
 		for (int i = 0; i < structures.size(); i++)
 		{
-			terrainHeight = structures.get(i).getAdjustedTerrainHeight(blockX, blockZ, terrainHeight);
+			yAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, yAboveSurface);
 		}
-		return terrainHeight;
+		return yAboveSurface;
 		#endif
 	}
 	private static boolean canSupportCanopy(@Nullable BlockState surfaceBlock)
@@ -620,7 +620,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	 */
 	private ArrayList<DhApiTerrainDataPoint> addBlocksToDataPoints(
 		ArrayList<DhApiTerrainDataPoint> terrainDataPoints, DhRoughBlockColumn blockColumn, int heightOffset,
-		int waterHeight, IBiomeWrapper biomeWrapper)
+		int relativeYAboveWater, IBiomeWrapper biomeWrapper)
 	{
 		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
 		int[] blockHeights = blockColumn.blockHeights;
@@ -651,10 +651,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			
 			// it gets darker underwater
 			int skyLight = LodUtil.MAX_MC_LIGHT;
-			if (waterHeight != NO_WATER_HEIGHT
-				&& topY < waterHeight)
+			if (relativeYAboveWater != NO_WATER_HEIGHT
+				&& topY < relativeYAboveWater)
 			{
-				skyLight = Math.max(LodUtil.MIN_MC_LIGHT, LodUtil.MAX_MC_LIGHT - (waterHeight - topY));
+				skyLight = Math.max(LodUtil.MIN_MC_LIGHT, LodUtil.MAX_MC_LIGHT - (relativeYAboveWater - topY));
 			}
 			
 			blockStateWrapper = BlockStateWrapper.fromBlockState(blockColumn.blockStates[i], this.serverLevelWrapper, blockStateWrapper);
@@ -958,21 +958,21 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	private boolean isColumnFrozen(
 		Holder<Biome> biomeHolder, IBlockStateWrapper surfaceBlock,
 		int blockX, int blockZ,
-		int relativeSurfaceHeight, int relativeWaterHeight)
+		int relativeYAboveSurface, int relativeYAboveWater)
 	{
 		Biome biome = biomeHolder.value();
 		int seaLevel = this.genParams.chunkGenerator.getSeaLevel();
 		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
 		
-		if (relativeWaterHeight != NO_WATER_HEIGHT)
+		if (relativeYAboveWater != NO_WATER_HEIGHT)
 		{
 			// ice replaces the top water block
-			BlockPos waterPos = new BlockPos(blockX, relativeWaterHeight + levelMinHeight - 1, blockZ);
+			BlockPos waterPos = new BlockPos(blockX, relativeYAboveWater + levelMinHeight - 1, blockZ);
 			return !biome.warmEnoughToRain(waterPos, seaLevel);
 		}
 		
 		// snow is placed on top of the surface
-		BlockPos snowPos = new BlockPos(blockX, relativeSurfaceHeight + levelMinHeight, blockZ);
+		BlockPos snowPos = new BlockPos(blockX, relativeYAboveSurface + levelMinHeight, blockZ);
 		return biome.getPrecipitationAt(snowPos, seaLevel) == Biome.Precipitation.SNOW
 			// snow can't be placed on some blocks (IE packed ice)
 			&& !((BlockStateWrapper) surfaceBlock).blockState.is(BlockTags.CANNOT_SUPPORT_SNOW_LAYER);
@@ -988,7 +988,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	//=====================//
 	//region
 	
-	private static int findSurfaceHeight(GenParams genParams, int blockX, int blockZ)
+	private static int findYAboveSurface(GenParams genParams, int blockX, int blockZ)
 	{
 		// super flat generates differently and
 		// must be handled separately
@@ -997,7 +997,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return findSuperFlatHeight(genParams, blockX, blockZ);
 		}
 		
-		return genParams.heightFinder.findSurfaceHeight(blockX, blockZ);
+		return genParams.heightFinder.findYAboveSurface(blockX, blockZ);
 	}
 	
 	private static int findSuperFlatHeight(GenParams genParams, int blockX, int blockZ)
@@ -1157,7 +1157,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					this.structureGenerator = new DhRoughStructureGenerator(
 						this.serverLevel, this.chunkGenerator,
 						this.serverLevel.getChunkSource().getGeneratorState(), this.serverLevel.getStructureTemplateManager(),
-						this.heightFinder::findSurfaceHeight);
+						this.heightFinder::findYAboveSurface);
 				}
 				#endif
 			}
