@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.structures;
 
 #if MC_VER <= MC_1_18_2
 
@@ -12,7 +12,6 @@ import com.google.common.cache.CacheBuilder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.RoughChunkGeneratorWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.structures.DhRoughStructure;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -21,7 +20,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
-import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
