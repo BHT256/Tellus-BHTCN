@@ -56,7 +56,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;

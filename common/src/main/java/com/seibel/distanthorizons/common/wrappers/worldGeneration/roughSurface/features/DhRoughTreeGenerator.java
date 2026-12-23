@@ -7,7 +7,7 @@ public class DhRoughTreeGenerator { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.DhRoughBlockColumn;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;

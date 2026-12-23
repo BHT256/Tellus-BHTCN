@@ -7,7 +7,7 @@ public class DhRoughStructure { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;

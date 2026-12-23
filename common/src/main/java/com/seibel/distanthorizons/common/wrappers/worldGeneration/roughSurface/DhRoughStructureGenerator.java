@@ -9,8 +9,8 @@ public class DhRoughStructureGenerator { }
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughHeightChunkGenerator;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.RoughChunkGeneratorWrapper;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -247,7 +247,7 @@ public final class DhRoughStructureGenerator
 	@Nullable
 	private StructureStart createStart(StructureSet set, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
 	{
-		ChunkGenerator roughGenerator = new RoughHeightChunkGenerator(this.chunkGenerator, heightGrid);
+		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, heightGrid);
 		Climate.Sampler climateSampler = this.structureState.randomState().createClimateSampler(SamplerContext.builder().enableCaches().build());
 		
 		#if MC_VER <= MC_26_3_0
@@ -286,7 +286,7 @@ public final class DhRoughStructureGenerator
 			Structure structure = selected.structure().value();
 			StructureStart start = structure.generate(
 				selected.structure(), this.serverLevel.dimension(), this.serverLevel.registryAccess(),
-				roughGenerator, roughGenerator.getBiomeSource(), climateSampler, 
+				roughChunkGenerator, roughChunkGenerator.getBiomeSource(), climateSampler, 
 				this.structureState.randomState(), this.templateManager, this.structureState.getLevelSeed(),
 				chunkPos, /*references*/ 0, this.serverLevel, structure.biomes()::contains);
 			if (start.isValid())
@@ -297,7 +297,7 @@ public final class DhRoughStructureGenerator
 		return null;
 		#else
 		StructureStart start = set.tryGenerateStartInChunk(
-			roughGenerator, this.serverLevel.registryAccess(),
+			roughChunkGenerator, this.serverLevel.registryAccess(),
 			this.structureState, chunkPos, this.serverLevel, 
 			this.templateManager, this.serverLevel.dimension(), climateSampler);
 		return (start != null && isSurfaceStructure(start.getStructure())) ? start : null;
