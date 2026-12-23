@@ -21,6 +21,7 @@ import com.seibel.distanthorizons.common.wrappers.world.ServerLevelWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.*;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.blockFinder.DhRoughSurfaceBlockFinder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.features.DhRoughTreeGenerator;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughSurfaceHeightFinder;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -55,7 +56,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -248,7 +249,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
-							surfaceHeight = structureColumn.terrainHeight - levelMinHeight;
+							surfaceHeight = structureColumn.surfaceHeight - levelMinHeight;
 						}
 						else
 						{
@@ -331,7 +332,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						if (treeColumn != null)
 						{
 							// the canopy was generated on flat ground, move it to this column's height
-							int heightOffset = (surfaceHeight + levelMinHeight) - treeColumn.terrainHeight;
+							int heightOffset = (surfaceHeight + levelMinHeight) - treeColumn.surfaceHeight;
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, waterHeight, biomeWrapper);
 						}
 					}
@@ -489,8 +490,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
 		int seaLevel = this.genParams.chunkGenerator.getSeaLevel();
 		
-		// the heightmap doesn't include the trees just outside this LOD
-		DhRoughHeightGrid outsideHeightGrid = new DhRoughHeightGrid(this.genParams.heightFinder::findSurfaceHeight, levelMinHeight);
+		// the heightmap doesn't include trees just outside this LOD
+		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findSurfaceHeight, levelMinHeight);
 		RoughWorldGenLevel.IHeightGetter heightGetter = (blockX, blockZ) ->
 		{
 			int relativeX = blockX - minBlockX;
@@ -622,25 +623,25 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		int waterHeight, IBiomeWrapper biomeWrapper)
 	{
 		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
-		int[] heights = blockColumn.heights;
+		int[] blockHeights = blockColumn.blockHeights;
 		
 		ArrayList<DhApiTerrainDataPoint> newDataPoints = new ArrayList<>();
 		int lastTopY = 0;
 		IBlockStateWrapper blockStateWrapper = null;
-		for (int i = 0; i < heights.length; )
+		for (int i = 0; i < blockHeights.length; )
 		{
 			// merge identical blocks
 			int endIndex = i + 1;
-			while (endIndex < heights.length
-				&& heights[endIndex] == heights[endIndex - 1] + 1
+			while (endIndex < blockHeights.length
+				&& blockHeights[endIndex] == blockHeights[endIndex - 1] + 1
 				&& blockColumn.blockStates[endIndex] == blockColumn.blockStates[i])
 			{
 				endIndex++;
 			}
 			
 			// clamped since moved blocks could go outside the level
-			int bottomY = MathUtil.clamp(lastTopY, heights[i] + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
-			int topY = MathUtil.clamp(lastTopY, heights[endIndex - 1] + 1 + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
+			int bottomY = MathUtil.clamp(lastTopY, blockHeights[i] + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
+			int topY = MathUtil.clamp(lastTopY, blockHeights[endIndex - 1] + 1 + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
 			if (bottomY == topY)
 			{
 				i = endIndex;

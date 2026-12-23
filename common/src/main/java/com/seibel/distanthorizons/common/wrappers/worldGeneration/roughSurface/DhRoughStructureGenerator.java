@@ -10,7 +10,8 @@ public class DhRoughStructureGenerator { }
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughHeightChunkGenerator;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -218,7 +219,7 @@ public final class DhRoughStructureGenerator
 			{
 				try
 				{
-					DhRoughHeightGrid heightGrid = new DhRoughHeightGrid(this.heightGetter, this.serverLevel.getMinY());
+					DhRoughHeightMap heightGrid = new DhRoughHeightMap(this.heightGetter, this.serverLevel.getMinY());
 					StructureStart start = this.createStart(set.value(), chunkPos, heightGrid);
 					structure = (start != null) ? this.placeStructure(start, chunkPos, heightGrid) : DhRoughStructure.EMPTY;
 				}
@@ -244,7 +245,7 @@ public final class DhRoughStructureGenerator
 	 * @return null if nothing can generate here 
 	 */
 	@Nullable
-	private StructureStart createStart(StructureSet set, ChunkPos chunkPos, DhRoughHeightGrid heightGrid)
+	private StructureStart createStart(StructureSet set, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
 	{
 		ChunkGenerator roughGenerator = new RoughHeightChunkGenerator(this.chunkGenerator, heightGrid);
 		Climate.Sampler climateSampler = this.structureState.randomState().createClimateSampler(SamplerContext.builder().enableCaches().build());
@@ -303,7 +304,7 @@ public final class DhRoughStructureGenerator
 		#endif
 	}
 	
-	private DhRoughStructure placeStructure(StructureStart start, ChunkPos chunkPos, DhRoughHeightGrid heightGrid)
+	private DhRoughStructure placeStructure(StructureStart start, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
 	{
 		List<StructurePiece> pieces = start.getPieces();
 		BoundingBox startBox = start.getBoundingBox();

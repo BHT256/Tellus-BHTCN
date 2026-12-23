@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface;
 
 #if MC_VER <= MC_1_18_2
 
@@ -91,7 +91,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	private static final BlockState WATER = Blocks.WATER.defaultBlockState();
-	private static final BlockState GROUND = Blocks.STONE.defaultBlockState();
+	private static final BlockState GROUND_BLOCK = Blocks.STONE.defaultBlockState();
 	
 	
 	private final ServerLevel serverLevel;
@@ -110,7 +110,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	
 	/** null if the ground and biomes don't matter */
 	@Nullable
-	private IGroundGetter groundGetter = null;
+	private RoughWorldGenLevel.IGroundBlockGetter groundBlockGetter = null;
 	@Nullable
 	private IBiomeGetter biomeGetter = null;
 	private final Dh2DPosObjectMap<BlockState> groundByColumn = new Dh2DPosObjectMap<>();
@@ -159,10 +159,10 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	 * Trees need to know what they're growing on and,
 	 * unlike structures, can't be placed on top of each other.
 	 */
-	public void setTreeSettings(IBiomeGetter biomeGetter, IGroundGetter groundGetter)
+	public void setTreeSettings(IBiomeGetter biomeGetter, IGroundBlockGetter groundGetter)
 	{
 		this.biomeGetter = biomeGetter;
-		this.groundGetter = groundGetter;
+		this.groundBlockGetter = groundGetter;
 		this.biomeManager = new BiomeManager(biomeGetter::getNoiseBiome, BiomeManager.obfuscateSeed(this.serverLevel.getSeed()));
 	}
 	
@@ -170,28 +170,15 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	
 	
 	
-	//=========//
-	// getters //
-	//=========//
+	//==================//
+	// setters/mutators //
+	//==================//
 	//region
 	
-	/** Calls the consumer for every block MC placed, including air. */
-	public void forEachPlacedBlock(IPlacedBlockConsumer consumer)
-	{
-		for (Long2ObjectMap.Entry<BlockState> entry : this.placedBlocksByEncodedBlockPos.long2ObjectEntrySet())
-		{
-			long encodedBlockPos = entry.getLongKey();
-			consumer.accept(
-				BlockPos.getX(encodedBlockPos), BlockPos.getY(encodedBlockPos), BlockPos.getZ(encodedBlockPos),
-				entry.getValue());
-		}
-	}
-	
 	/**
-	 * Moves every placed block outside the square 
-	 * (0, 0) through (widthInBlocks - 1, widthInBlocks - 1)
-	 * to the opposite side of that square, so the area can be repeated without gaps. <br>
-	 * Blocks already on the opposite side aren't replaced.
+	 * Moves every placed block outside the block positions: 
+	 * (0, 0) through (widthInBlocks - 1, widthInBlocks - 1),
+	 * to the opposite side of that square, so the placed features can be repeated without gaps.
 	 */
 	public void wrapPlacedBlocks(int widthInBlocks)
 	{
@@ -210,6 +197,27 @@ public class RoughWorldGenLevel implements WorldGenLevel
 				// ...and add to the near side if nothing was placed there
 				this.placedBlocksByEncodedBlockPos.putIfAbsent(encodedWrappedPos, blockState);
 			}
+		}
+	}
+	
+	//endregion
+	
+	
+	
+	//=========//
+	// getters //
+	//=========//
+	//region
+	
+	/** Calls the consumer for every block MC has placed, including air. */
+	public void forEachPlacedBlock(IPlacedBlockConsumer consumer)
+	{
+		for (Long2ObjectMap.Entry<BlockState> entry : this.placedBlocksByEncodedBlockPos.long2ObjectEntrySet())
+		{
+			long encodedBlockPos = entry.getLongKey();
+			consumer.accept(
+				BlockPos.getX(encodedBlockPos), BlockPos.getY(encodedBlockPos), BlockPos.getZ(encodedBlockPos),
+				entry.getValue());
 		}
 	}
 	
@@ -232,22 +240,6 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			blockX >> 2, 
 			this.getTerrainHeight(blockX, blockZ) >> 2, 
 			blockZ >> 2); 
-	}
-	
-	private BlockState getGround(int blockX, int blockZ, int terrainHeight)
-	{
-		if (this.groundGetter == null)
-		{
-			return GROUND;
-		}
-		
-		BlockState ground = this.groundByColumn.get(blockX, blockZ);
-		if (ground == null)
-		{
-			ground = this.groundGetter.getGround(blockX, blockZ, terrainHeight);
-			this.groundByColumn.put(blockX, blockZ, ground);
-		}
-		return ground;
 	}
 	
 	//endregion
@@ -277,34 +269,56 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		int terrainHeight = this.getTerrainHeight(pos.getX(), pos.getZ());
 		if (blockY < terrainHeight)
 		{
-			return (blockY == terrainHeight - 1) ? this.getGround(pos.getX(), pos.getZ(), terrainHeight) : GROUND;
+			return (blockY == terrainHeight - 1) 
+				? this.getGround(pos.getX(), pos.getZ(), terrainHeight) 
+				: GROUND_BLOCK;
 		}
 		else
 		{
-			return (blockY < this.seaLevel) ? WATER : AIR;
+			return (blockY < this.seaLevel) 
+				? WATER 
+				: AIR;
 		}
+	}
+	private BlockState getGround(int blockX, int blockZ, int terrainHeight)
+	{
+		if (this.groundBlockGetter == null)
+		{
+			return GROUND_BLOCK;
+		}
+		
+		BlockState ground = this.groundByColumn.get(blockX, blockZ);
+		if (ground == null)
+		{
+			ground = this.groundBlockGetter.getGroundBlock(blockX, blockZ, terrainHeight);
+			this.groundByColumn.put(blockX, blockZ, ground);
+		}
+		return ground;
 	}
 	
 	@Override
 	public boolean setBlock(BlockPos pos, BlockState blockState, int updateFlags, int updateLimit)
 	{
 		int blockY = pos.getY();
-		if (blockY < this.minY || blockY >= this.minY + this.height)
+		if (blockY < this.minY 
+			|| blockY >= this.minY + this.height)
 		{
 			return false;
 		}
 		
 		this.placedBlocksByEncodedBlockPos.put(pos.asLong(), blockState);
 		
-		if (this.groundGetter != null
+		if (this.groundBlockGetter != null
 			&& Heightmap.Types.OCEAN_FLOOR.isOpaque().test(blockState))
 		{
 			int blockX = pos.getX();
 			int blockZ = pos.getZ();
+			
 			if (blockY >= this.placedHeightByColumn.get(blockX, blockZ))
 			{
 				this.placedHeightByColumn.put(blockX, blockZ, blockY + 1);
 			}
+			
 			if (blockY >= this.placedHeightNoLeavesByColumn.get(blockX, blockZ)
 				&& Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque().test(blockState))
 			{
@@ -315,9 +329,11 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	}
 	
 	@Override
-	public boolean removeBlock(BlockPos pos, boolean movedByPiston) { return this.setBlock(pos, AIR, Block.UPDATE_ALL, 0); }
+	public boolean removeBlock(BlockPos pos, boolean movedByPiston) 
+	{ return this.setBlock(pos, AIR, Block.UPDATE_ALL, 0); }
 	@Override
-	public boolean destroyBlock(BlockPos pos, boolean dropResources, @Nullable Entity breaker, int updateLimit) { return this.setBlock(pos, AIR, Block.UPDATE_ALL, updateLimit); }
+	public boolean destroyBlock(BlockPos pos, boolean dropResources, @Nullable Entity breaker, int updateLimit) 
+	{ return this.setBlock(pos, AIR, Block.UPDATE_ALL, updateLimit); }
 	
 	@Override
 	public FluidState getFluidState(BlockPos pos) { return this.getBlockState(pos).getFluidState(); }
@@ -336,14 +352,33 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	 * should be placed relative to the terrain, not each other. 
 	 */
 	@Override
-	public int getHeight(Heightmap.Types type, int blockX, int blockZ)
+	public int getHeight(Heightmap.Types heightmapType, int blockX, int blockZ)
 	{
-		Dh2DPosIntMap placedHeights = (type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES) ? this.placedHeightNoLeavesByColumn : this.placedHeightByColumn;
+		Dh2DPosIntMap placedHeightsByBlockPos;
+		if (heightmapType == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES)
+		{
+			placedHeightsByBlockPos = this.placedHeightNoLeavesByColumn;
+		}
+		else
+		{
+			placedHeightsByBlockPos = this.placedHeightByColumn;
+		}
+		
+		// always the lowest possible height for structures
 		int terrainHeight = Math.max(
 			this.getTerrainHeight(blockX, blockZ),
-			placedHeights.get(blockX, blockZ)); // always the lowest possible height for structures
-		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
-		return ignoreWater ? terrainHeight : Math.max(terrainHeight, this.seaLevel);
+			placedHeightsByBlockPos.get(blockX, blockZ)
+		);
+		
+		boolean ignoreWater = (heightmapType == Heightmap.Types.OCEAN_FLOOR || heightmapType == Heightmap.Types.OCEAN_FLOOR_WG);
+		if (ignoreWater)
+		{
+			return terrainHeight;
+		}
+		else
+		{
+			return Math.max(terrainHeight, this.seaLevel);
+		}
 	}
 	
 	//endregion
@@ -414,14 +449,17 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public ChunkSource getChunkSource() { return this.serverLevel.getChunkSource(); }
 	@Override
 	public RegistryAccess registryAccess() { return this.serverLevel.registryAccess(); }
+	
 	#if MC_VER > MC_1_19_2
 	@Override
 	public FeatureFlagSet enabledFeatures() { return this.serverLevel.enabledFeatures(); }
 	#endif
+	
 	@Override
 	public LevelData getLevelData() { return this.serverLevel.getLevelData(); }
 	@Override
 	public DimensionType dimensionType() { return this.serverLevel.dimensionType(); }
+	
 	#if MC_VER <= MC_1_21_10
 	@Override
 	public long dayTime() { return this.serverLevel.dayTime(); }
@@ -429,6 +467,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public EnvironmentAttributeReader environmentAttributes() { return EnvironmentAttributeReader.EMPTY; }
 	#endif
+	
 	@Override
 	public WorldBorder getWorldBorder() { return this.serverLevel.getWorldBorder(); }
 	@Override
@@ -451,7 +490,8 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	#endif
 	
 	@Override
-	public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) { return new DifficultyInstance(this.serverLevel.getDifficulty(), 0L, 0L, 0.0f); }
+	public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) 
+	{ return new DifficultyInstance(this.serverLevel.getDifficulty(), 0L, 0L, 0.0f); }
 	
 	@Override
 	public long getSeed() { return this.serverLevel.getSeed(); }
@@ -515,8 +555,10 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public void levelEvent(@Nullable Entity source, int type, BlockPos pos, int data) { }
 	#endif
+	
 	@Override
 	public void addParticle(ParticleOptions particle, double x, double y, double z, double velX, double velY, double velZ) { }
+	
 	#if MC_VER <= MC_1_20_4
 	@Override
 	public void gameEvent(GameEvent gameEvent, Vec3 position, GameEvent.Context context) { }
@@ -542,13 +584,13 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	}
 	
 	@FunctionalInterface
-	public interface IGroundGetter
+	public interface IGroundBlockGetter
 	{
 		/** 
 		 * @param surfaceHeight the block position directly above the surface 
 		 * @return the block at the top of the terrain
 		 */
-		BlockState getGround(int blockX, int blockZ, int surfaceHeight);
+		BlockState getGroundBlock(int blockX, int blockZ, int surfaceHeight);
 	}
 	
 	/** wraps MC's biome lookup, whose class name changes between MC versions */

@@ -7,7 +7,7 @@ public class DhRoughStructure { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
 import com.seibel.distanthorizons.core.util.objects.posMap.Dh2DPosObjectMap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -88,7 +88,7 @@ public final class DhRoughStructure
 		this.columnByBlockPos.putAll(DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level));
 		for (DhRoughBlockColumn column : this.columnByBlockPos.values())
 		{
-			this.blockCount += column.heights.length;
+			this.blockCount += column.blockHeights.length;
 		}
 	}
 	

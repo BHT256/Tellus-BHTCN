@@ -7,7 +7,7 @@ public class DhRoughTreeGenerator { }
 
 #else
 
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.DhRoughBlockColumn;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -403,8 +403,8 @@ public final class DhRoughTreeGenerator
 		
 		/** 
 		 * @return null if there aren't any trees in this column. 
-		 *         Heights are where the blocks were placed on the canopy's flat ground,
-		 *         use {@link DhRoughBlockColumn#terrainHeight} to move them onto the real terrain.
+		 *         Heights are relative to the canopy's flat ground,
+		 *         use {@link DhRoughBlockColumn#surfaceHeight} to move them onto the real surface's height.
 		 */
 		@Nullable
 		public DhRoughBlockColumn getBlockColumn(int blockX, int blockZ)
