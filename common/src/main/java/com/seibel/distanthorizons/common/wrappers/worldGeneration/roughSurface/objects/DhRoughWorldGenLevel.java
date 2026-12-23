@@ -1,4 +1,4 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects;
 
 #if MC_VER <= MC_1_18_2
 

@@ -1,14 +1,14 @@
-package com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject;
+package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen;
 
 #if MC_VER <= MC_26_2_0
 
 /** this only works for MC 26.3 and newer */
-public class RoughHeightChunkGenerator { }
+public class RoughChunkGeneratorWrapper { }
 
 #else
 
 import com.mojang.serialization.MapCodec;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
@@ -41,7 +41,7 @@ import java.util.function.BiConsumer;
  * 
  * This can only be used to look up terrain information, not to generate chunks.
  */
-public class RoughHeightChunkGenerator extends ChunkGenerator
+public class RoughChunkGeneratorWrapper extends ChunkGenerator
 {
 	private final ChunkGenerator parent;
 	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
@@ -52,7 +52,7 @@ public class RoughHeightChunkGenerator extends ChunkGenerator
 	// constructor //
 	//=============//
 	
-	public RoughHeightChunkGenerator(ChunkGenerator parent, DhRoughWorldGenLevel.IHeightGetter heightGetter)
+	public RoughChunkGeneratorWrapper(ChunkGenerator parent, DhRoughWorldGenLevel.IHeightGetter heightGetter)
 	{
 		super(parent.getBiomeSource());
 		this.parent = parent;
@@ -65,13 +65,6 @@ public class RoughHeightChunkGenerator extends ChunkGenerator
 	// heights //
 	//=========//
 	//region
-	
-	private int getRoughHeight(int blockX, int blockZ, Heightmap.Types type)
-	{
-		int yAboveSurface = this.heightGetter.getYAboveSurface(blockX, blockZ);
-		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
-		return ignoreWater ? yAboveSurface : Math.max(yAboveSurface, this.getSeaLevel());
-	}
 	
 	#if MC_VER <= MC_26_3_0
 	@Override
@@ -86,6 +79,22 @@ public class RoughHeightChunkGenerator extends ChunkGenerator
 	@Override
 	public int getFirstOccupiedHeight(int blockX, int blockZ, Heightmap.Types type, LevelHeightAccessor heightAccessor, RandomState randomState) 
 	{ return this.getRoughHeight(blockX, blockZ, type) - 1; }
+	
+	
+	private int getRoughHeight(int blockX, int blockZ, Heightmap.Types type)
+	{
+		int yAboveSurface = this.heightGetter.getYAboveSurface(blockX, blockZ);
+		
+		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
+		if (ignoreWater)
+		{
+			return yAboveSurface;
+		}
+		else
+		{
+			return Math.max(yAboveSurface, this.getSeaLevel());
+		}
+	}
 	
 	//endregion
 	
