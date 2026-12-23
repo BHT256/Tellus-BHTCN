@@ -244,7 +244,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					// surface height
 					int relativeYAboveSurface = (int) heightmap.getLong(x + width * z);
-					#if MC_VER > MC_26_2_0
 					for (int i = 0; i < structures.size(); i++)
 					{
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
@@ -258,7 +257,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 							relativeYAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, relativeYAboveSurface + levelMinHeight) - levelMinHeight;
 						}
 					}
-					#endif
 					
 					// water height
 					int relativeYAboveWater = NO_WATER_HEIGHT;
@@ -338,7 +336,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						}
 					}
 					
-					#if MC_VER > MC_26_2_0
 					for (int i = 0; i < structures.size(); i++)
 					{
 						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
@@ -347,7 +344,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper);
 						}
 					}
-					#endif
 					
 					if (isFrozen)
 					{
@@ -449,10 +445,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	
 	private List<DhRoughStructure> getStructures(int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel)
 	{
-		#if MC_VER <= MC_26_2_0
-		// rough structures are only supported for MC 26.3 and newer
-		return Collections.emptyList();
-		#else
 		DhRoughStructureGenerator structureGenerator = this.genParams.structureGenerator;
 		if (structureGenerator == null
 			|| detailLevel > MAX_STRUCTURE_DETAIL_LEVEL)
@@ -466,7 +458,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		return structureGenerator.getStructures(
 			minBlockX, minBlockZ,
 			minBlockX + blockWidth - 1, minBlockZ + blockWidth - 1);
-		#endif
 	}
 	
 	/** @return null if {@link DhRoughTreeGenerator#getCanopy} should be used instead */
@@ -566,10 +557,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	}
 	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
 	{
-		#if MC_VER <= MC_26_2_0
-		// rough structures are only supported for MC 26.3 and newer
-		return false;
-		#else
 		for (int i = 0; i < structures.size(); i++)
 		{
 			if (structures.get(i).getColumn(blockX, blockZ) != null)
@@ -578,21 +565,15 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 		}
 		return false;
-		#endif
 	}
 	/** @param yAboveSurface the block position directly above the surface */
 	private static int getStructureAdjustedYAboveSurface(List<DhRoughStructure> structures, int blockX, int blockZ, int yAboveSurface)
 	{
-		#if MC_VER <= MC_26_2_0
-		// rough structures are only supported for MC 26.3 and newer
-		return yAboveSurface;
-		#else
 		for (int i = 0; i < structures.size(); i++)
 		{
 			yAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, yAboveSurface);
 		}
 		return yAboveSurface;
-		#endif
 	}
 	private static boolean canSupportCanopy(@Nullable BlockState surfaceBlock)
 	{
@@ -1085,11 +1066,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		private final DhRoughSurfaceHeightFinder heightFinder;
 		private final DhRoughSurfaceBlockFinder surfaceBlockFinder;
 		
-		#if MC_VER > MC_26_2_0
 		/** null if this world doesn't have structures */
 		@Nullable
 		private DhRoughStructureGenerator structureGenerator = null;
-		#endif
 		/** null if this world doesn't have trees */
 		@Nullable
 		private DhRoughTreeGenerator treeGenerator = null;
@@ -1152,15 +1131,19 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					LOGGER.warn("Unable to set up rough tree generation, trees will be missing from distant LODs until their chunks are generated. Error: [" + e.getMessage() + "].", e);
 				}
 				
-				#if MC_VER > MC_26_2_0
 				if (this.serverLevel.structureManager().shouldGenerateStructures())
 				{
-					this.structureGenerator = new DhRoughStructureGenerator(
-						this.serverLevel, this.chunkGenerator,
-						this.serverLevel.getChunkSource().getGeneratorState(), this.serverLevel.getStructureTemplateManager(),
-						this.heightFinder::findYAboveSurface);
+					try
+					{
+						this.structureGenerator = new DhRoughStructureGenerator(
+							this.serverLevel, this.chunkGenerator,
+							this.heightFinder::findYAboveSurface);
+					}
+					catch (Exception e)
+					{
+						LOGGER.warn("Unable to set up rough structure generation, structures will be missing from distant LODs until their chunks are generated. Error: [" + e.getMessage() + "].", e);
+					}
 				}
-				#endif
 			}
 			
 			//endregion

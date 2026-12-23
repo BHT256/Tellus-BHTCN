@@ -1,8 +1,8 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class DhRoughStructureGenerator { }
 
 #else
@@ -22,11 +22,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
-import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -45,6 +44,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+
+#if MC_VER > MC_1_19_2
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+#endif
+
+#if MC_VER > MC_26_2_0
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+#endif
 
 /**
  * Finds and generates structures without needing chunks. <br><br>
@@ -75,9 +82,18 @@ public final class DhRoughStructureGenerator
 	
 	private final ServerLevel serverLevel;
 	private final ChunkGenerator chunkGenerator;
+	#if MC_VER > MC_1_19_2
 	private final ChunkGeneratorStructureState structureState;
+	#endif
+	private final RandomState randomState;
+	private final long levelSeed;
 	private final StructureTemplateManager templateManager;
 	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
+	
+	/** the lowest block position in the level */
+	private final int levelMinY;
+	/** the highest block position in the level */
+	private final int levelMaxY;
 	
 	/** only contains structures that are visible on the surface */
 	private final List<Holder<StructureSet>> surfaceStructureSets;
@@ -104,17 +120,40 @@ public final class DhRoughStructureGenerator
 	
 	public DhRoughStructureGenerator(
 		ServerLevel serverLevel, ChunkGenerator chunkGenerator, 
-		ChunkGeneratorStructureState structureState, StructureTemplateManager templateManager,
 		DhRoughWorldGenLevel.IHeightGetter heightGetter)
 	{
 		this.serverLevel = serverLevel;
 		this.chunkGenerator = chunkGenerator;
-		this.structureState = structureState;
-		this.templateManager = templateManager;
 		this.heightGetter = heightGetter;
 		
+		#if MC_VER <= MC_1_19_2
+		// MC 1.19.2 handles structure placement in the chunk generator
+		this.randomState = serverLevel.getChunkSource().randomState();
+		this.levelSeed = serverLevel.getSeed();
+		List<Holder<StructureSet>> possibleStructureSets = chunkGenerator.possibleStructureSets().toList();
+		#else
+		this.structureState = serverLevel.getChunkSource().getGeneratorState();
+		this.randomState = this.structureState.randomState();
+		this.levelSeed = this.structureState.getLevelSeed();
+		List<Holder<StructureSet>> possibleStructureSets = this.structureState.possibleStructureSets();
+		#endif
+		
+		#if MC_VER <= MC_26_2_0
+		this.templateManager = serverLevel.getServer().getStructureManager();
+		#else
+		this.templateManager = serverLevel.getStructureTemplateManager();
+		#endif
+		
+		#if MC_VER <= MC_1_21_1
+		this.levelMinY = serverLevel.getMinBuildHeight();
+		this.levelMaxY = serverLevel.getMaxBuildHeight() - 1;
+		#else
+		this.levelMinY = serverLevel.getMinY();
+		this.levelMaxY = serverLevel.getMaxY();
+		#endif
+		
 		ArrayList<Holder<StructureSet>> surfaceSets = new ArrayList<>();
-		for (Holder<StructureSet> set : structureState.possibleStructureSets())
+		for (Holder<StructureSet> set : possibleStructureSets)
 		{
 			// strongholds are listed as a surface structure even though they're underground
 			// and finding them is very slow
@@ -162,9 +201,11 @@ public final class DhRoughStructureGenerator
 				{
 					for (int cellZ = Math.floorDiv(minChunkZ, spacing); cellZ <= Math.floorDiv(maxChunkZ, spacing); cellZ++)
 					{
-						ChunkPos chunkPos = spreadPlacement.getPotentialStructureChunk(this.structureState.getLevelSeed(), cellX * spacing, cellZ * spacing);
-						if (chunkPos.x() >= minChunkX && chunkPos.x() <= maxChunkX
-							&& chunkPos.z() >= minChunkZ && chunkPos.z() <= maxChunkZ)
+						ChunkPos chunkPos = spreadPlacement.getPotentialStructureChunk(this.levelSeed, cellX * spacing, cellZ * spacing);
+						int chunkX = getChunkX(chunkPos);
+						int chunkZ = getChunkZ(chunkPos);
+						if (chunkX >= minChunkX && chunkX <= maxChunkX
+							&& chunkZ >= minChunkZ && chunkZ <= maxChunkZ)
 						{
 							this.tryAddStructure(structures, set, chunkPos, minBlockX, minBlockZ, maxBlockX, maxBlockZ);
 						}
@@ -189,7 +230,7 @@ public final class DhRoughStructureGenerator
 		Holder<StructureSet> set, ChunkPos chunkPos,
 		int minBlockX, int minBlockZ, int maxBlockX, int maxBlockZ)
 	{
-		if (!set.value().placement().isStructureChunk(this.structureState, chunkPos.x(), chunkPos.z()))
+		if (!this.isStructureChunk(set.value().placement(), chunkPos))
 		{
 			return;
 		}
@@ -199,6 +240,14 @@ public final class DhRoughStructureGenerator
 		{
 			structures.add(structure);
 		}
+	}
+	private boolean isStructureChunk(StructurePlacement placement, ChunkPos chunkPos)
+	{
+		#if MC_VER <= MC_1_19_2
+		return placement.isStructureChunk(this.chunkGenerator, this.randomState, this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
+		#else
+		return placement.isStructureChunk(this.structureState, getChunkX(chunkPos), getChunkZ(chunkPos));
+		#endif
 	}
 	
 	private DhRoughStructure getOrGenerate(Holder<StructureSet> set, ChunkPos chunkPos)
@@ -219,13 +268,13 @@ public final class DhRoughStructureGenerator
 			{
 				try
 				{
-					DhRoughHeightMap heightGrid = new DhRoughHeightMap(this.heightGetter, this.serverLevel.getMinY());
+					DhRoughHeightMap heightGrid = new DhRoughHeightMap(this.heightGetter, this.levelMinY);
 					StructureStart start = this.createStart(set.value(), chunkPos, heightGrid);
 					structure = (start != null) ? this.placeStructure(start, chunkPos, heightGrid) : DhRoughStructure.EMPTY;
 				}
 				catch (Exception e)
 				{
-					this.logErrorOnce("structure set [" + set.getRegisteredName() + "]", e);
+					this.logErrorOnce("structure set [" + getRegisteredName(set) + "]", e);
 					structure = DhRoughStructure.EMPTY;
 				}
 				
@@ -248,14 +297,16 @@ public final class DhRoughStructureGenerator
 	private StructureStart createStart(StructureSet set, ChunkPos chunkPos, DhRoughHeightMap heightGrid)
 	{
 		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, heightGrid);
-		Climate.Sampler climateSampler = this.structureState.randomState().createClimateSampler(SamplerContext.builder().enableCaches().build());
+		#if MC_VER > MC_26_2_0
+		Climate.Sampler climateSampler = this.randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
+		#endif
 		
 		#if MC_VER <= MC_26_3_0
 		// this must match ChunkGenerator.createStructures()
 		// otherwise we'd pick different structures
 		ArrayList<StructureSet.StructureSelectionEntry> options = new ArrayList<>(set.structures());
 		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
-		random.setLargeFeatureSeed(this.structureState.getLevelSeed(), chunkPos.x(), chunkPos.z());
+		random.setLargeFeatureSeed(this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
 		
 		int totalWeight = 0;
 		for (StructureSet.StructureSelectionEntry option : options)
@@ -284,11 +335,25 @@ public final class DhRoughStructureGenerator
 			totalWeight -= selected.weight();
 			
 			Structure structure = selected.structure().value();
+			#if MC_VER <= MC_1_21_3
+			StructureStart start = structure.generate(
+				this.serverLevel.registryAccess(),
+				roughChunkGenerator, roughChunkGenerator.getBiomeSource(),
+				this.randomState, this.templateManager, this.levelSeed,
+				chunkPos, /*references*/ 0, this.serverLevel, structure.biomes()::contains);
+			#elif MC_VER <= MC_26_2_0
 			StructureStart start = structure.generate(
 				selected.structure(), this.serverLevel.dimension(), this.serverLevel.registryAccess(),
-				roughChunkGenerator, roughChunkGenerator.getBiomeSource(), climateSampler, 
-				this.structureState.randomState(), this.templateManager, this.structureState.getLevelSeed(),
+				roughChunkGenerator, roughChunkGenerator.getBiomeSource(),
+				this.randomState, this.templateManager, this.levelSeed,
 				chunkPos, /*references*/ 0, this.serverLevel, structure.biomes()::contains);
+			#else
+			StructureStart start = structure.generate(
+				selected.structure(), this.serverLevel.dimension(), this.serverLevel.registryAccess(),
+				roughChunkGenerator, roughChunkGenerator.getBiomeSource(), climateSampler,
+				this.randomState, this.templateManager, this.levelSeed,
+				chunkPos, /*references*/ 0, this.serverLevel, structure.biomes()::contains);
+			#endif
 			if (start.isValid())
 			{
 				return isSurfaceStructure(structure) ? start : null;
@@ -310,11 +375,11 @@ public final class DhRoughStructureGenerator
 		BoundingBox startBox = start.getBoundingBox();
 		// MC normally places one chunk at a time, but we want the whole thing
 		BoundingBox placementBox = new BoundingBox(
-			startBox.minX() - BOUNDING_BOX_PADDING, this.serverLevel.getMinY() + 1, startBox.minZ() - BOUNDING_BOX_PADDING,
-			startBox.maxX() + BOUNDING_BOX_PADDING, this.serverLevel.getMaxY(), startBox.maxZ() + BOUNDING_BOX_PADDING);
+			startBox.minX() - BOUNDING_BOX_PADDING, this.levelMinY + 1, startBox.minZ() - BOUNDING_BOX_PADDING,
+			startBox.maxX() + BOUNDING_BOX_PADDING, this.levelMaxY, startBox.maxZ() + BOUNDING_BOX_PADDING);
 		
 		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
-		random.setLargeFeatureSeed(this.structureState.getLevelSeed(), chunkPos.x(), chunkPos.z());
+		random.setLargeFeatureSeed(this.levelSeed, getChunkX(chunkPos), getChunkZ(chunkPos));
 		
 		DhRoughStructure roughStructure = DhRoughStructure.createWithoutBlocks(start, placementBox);
 		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
@@ -358,6 +423,41 @@ public final class DhRoughStructureGenerator
 		{
 			LOGGER.warn("Unable to fully generate rough " + name + ", it may be missing from distant LODs until its chunks are generated. Error: [" + e.getMessage() + "].", e);
 		}
+	}
+	
+	//endregion
+	
+	
+	
+	//=====================//
+	// MC version wrappers //
+	//=====================//
+	//region
+	
+	private static int getChunkX(ChunkPos chunkPos)
+	{
+		#if MC_VER <= MC_1_21_11
+		return chunkPos.x;
+		#else
+		return chunkPos.x();
+		#endif
+	}
+	private static int getChunkZ(ChunkPos chunkPos)
+	{
+		#if MC_VER <= MC_1_21_11
+		return chunkPos.z;
+		#else
+		return chunkPos.z();
+		#endif
+	}
+	
+	private static String getRegisteredName(Holder<StructureSet> set)
+	{
+		#if MC_VER <= MC_1_20_4
+		return set.unwrapKey().map((key) -> key.location().toString()).orElse("[unregistered]");
+		#else
+		return set.getRegisteredName();
+		#endif
 	}
 	
 	//endregion
