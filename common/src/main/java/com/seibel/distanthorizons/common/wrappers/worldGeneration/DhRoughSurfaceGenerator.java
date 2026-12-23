@@ -24,6 +24,7 @@ import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.f
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughHeightMap;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.height.DhRoughSurfaceHeightFinder;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.objects.DhRoughBlockColumn;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.structures.DhRoughStructure;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -246,7 +247,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					int relativeYAboveSurface = (int) heightmap.getLong(x + width * z);
 					for (int i = 0; i < structures.size(); i++)
 					{
-						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
+						DhRoughBlockColumn structureColumn = structures.get(i).getBlockColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
 							relativeYAboveSurface = structureColumn.yAboveSurface - levelMinHeight;
@@ -338,7 +339,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					for (int i = 0; i < structures.size(); i++)
 					{
-						DhRoughBlockColumn structureColumn = structures.get(i).getColumn(blockX, blockZ);
+						DhRoughBlockColumn structureColumn = structures.get(i).getBlockColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper);
@@ -455,10 +456,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return Collections.emptyList();
 		}
 		
-		int minBlockX = chunkPosMinX * 16;
-		int minBlockZ = chunkPosMinZ * 16;
+		int minBlockX = chunkPosMinX * LodUtil.CHUNK_WIDTH;
+		int minBlockZ = chunkPosMinZ * LodUtil.CHUNK_WIDTH;
 		int blockWidth = width * BitShiftUtil.powerOfTwo(detailLevel);
-		return structureGenerator.getStructures(
+		return structureGenerator.getStructuresInBounds(
 			minBlockX, minBlockZ,
 			minBlockX + blockWidth - 1, minBlockZ + blockWidth - 1);
 	}
@@ -562,7 +563,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	{
 		for (int i = 0; i < structures.size(); i++)
 		{
-			if (structures.get(i).getColumn(blockX, blockZ) != null)
+			if (structures.get(i).getBlockColumn(blockX, blockZ) != null)
 			{
 				return true;
 			}
