@@ -1,8 +1,8 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class DhRoughTreeGenerator { }
 
 #else
@@ -18,7 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -33,7 +33,6 @@ import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.HugeFungusFeature;
 import net.minecraft.world.level.levelgen.feature.SpikeFeature;
 import net.minecraft.world.level.levelgen.feature.TreeFeature;
-import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,6 +42,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+
+#if MC_VER > MC_26_2_0
+import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
+#endif
 
 /**
  * Generates trees and other large plants without needing chunks. <br><br>
@@ -61,7 +64,8 @@ public final class DhRoughTreeGenerator
 		.build();
 	
 	/** other steps contain small plants, ores, etc. */
-	private static final int[] TREE_STEPS = {
+	private static final int[] TREE_STEPS = new int[]
+	{
 		GenerationStep.Decoration.SURFACE_STRUCTURES.ordinal(), // ice spikes
 		GenerationStep.Decoration.VEGETAL_DECORATION.ordinal()
 	};
@@ -106,13 +110,23 @@ public final class DhRoughTreeGenerator
 			{
 				for (PlacedFeature placedFeature : this.featuresPerStep.get(step).features())
 				{
-					if (placedFeature.getFeatures().anyMatch((feature) -> isTree(feature.value())))
+					if (containsTree(placedFeature))
 					{
 						this.treeFeatures.add(placedFeature);
 					}
 				}
 			}
 		}
+	}
+	private static boolean containsTree(PlacedFeature placedFeature)
+	{
+		#if MC_VER <= MC_1_21_11
+		return placedFeature.getFeatures().anyMatch((configuredFeature) -> isTree(configuredFeature.feature()));
+		#elif MC_VER <= MC_26_2_0
+		return placedFeature.getFeatures().anyMatch((configuredFeature) -> isTree(configuredFeature.value().feature()));
+		#else
+		return placedFeature.getFeatures().anyMatch((feature) -> isTree(feature.value()));
+		#endif
 	}
 	/** also includes tree sized objects */
 	private static boolean isTree(Feature feature)
@@ -150,7 +164,7 @@ public final class DhRoughTreeGenerator
 		int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ)
 	{
 		WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
-		FeaturePlacer featurePlacer = new FeaturePlacer(level, this.chunkGenerator);
+		RoughFeaturePlacer featurePlacer = new RoughFeaturePlacer(level, this.chunkGenerator);
 		Set<Holder<Biome>> biomes = new HashSet<>();
 		
 		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
@@ -177,7 +191,7 @@ public final class DhRoughTreeGenerator
 	}
 	/** this is based on ChunkGenerator.applyBiomeDecoration() */
 	private void generateTreesInChunk(
-		RoughWorldGenLevel level, FeaturePlacer featurePlacer, WorldgenRandom random,
+		RoughWorldGenLevel level, RoughFeaturePlacer featurePlacer, WorldgenRandom random,
 		Set<Holder<Biome>> biomes, int minBlockX, int minBlockZ)
 	{
 		BlockPos origin = new BlockPos(minBlockX, level.getMinY(), minBlockZ);
@@ -212,7 +226,7 @@ public final class DhRoughTreeGenerator
 				catch (Exception e)
 				{
 					// the placer may still have positions queued from the failed feature
-					featurePlacer = new FeaturePlacer(level, this.chunkGenerator);
+					featurePlacer.reset();
 					
 					if (this.loggedFeatures.add(feature))
 					{
@@ -358,9 +372,45 @@ public final class DhRoughTreeGenerator
 			long hash = (tileX * 341873128712L + tileZ * 132897987541L) * 0x9E3779B97F4A7C15L;
 			int offsetX = (int) (hash >>> 57);
 			int offsetZ = (int) (hash >>> 50);
-			return this.columnByPos.get(ChunkPos.pack(
+			return this.columnByPos.get(RoughWorldGenLevel.packColumnPos(
 				(blockX + offsetX) & (WIDTH - 1),
 				(blockZ + offsetZ) & (WIDTH - 1)));
+		}
+	}
+	
+	/** wraps MC's feature placement, which moved to a separate class in MC 26.3 */
+	private static final class RoughFeaturePlacer
+	{
+		private final RoughWorldGenLevel level;
+		private final ChunkGenerator chunkGenerator;
+		#if MC_VER > MC_26_2_0
+		private FeaturePlacer featurePlacer;
+		#endif
+		
+		
+		
+		public RoughFeaturePlacer(RoughWorldGenLevel level, ChunkGenerator chunkGenerator)
+		{
+			this.level = level;
+			this.chunkGenerator = chunkGenerator;
+			this.reset();
+		}
+		
+		/** should be called if placing a feature failed */
+		public void reset()
+		{
+			#if MC_VER > MC_26_2_0
+			this.featurePlacer = new FeaturePlacer(this.level, this.chunkGenerator);
+			#endif
+		}
+		
+		public void placeWithBiomeCheck(PlacedFeature feature, RandomSource random, BlockPos origin)
+		{
+			#if MC_VER <= MC_26_2_0
+			feature.placeWithBiomeCheck(this.level, this.chunkGenerator, random, origin);
+			#else
+			this.featurePlacer.placeWithBiomeCheck(feature, random, origin);
+			#endif
 		}
 	}
 	

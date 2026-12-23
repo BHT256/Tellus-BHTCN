@@ -1,12 +1,13 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class RoughWorldGenLevel { }
 
 #else
 
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.chunkFileHandling.ChunkFileReader;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -21,7 +22,6 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.WorldGenLevel;
@@ -35,8 +35,6 @@ import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkSource;
 import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.chunk.UpgradeData;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -49,12 +47,31 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.ticks.BlackholeTickAccess;
 import net.minecraft.world.ticks.LevelTickAccess;
-import net.minecraft.world.attribute.EnvironmentAttributeReader;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
+
+#if MC_VER > MC_1_19_2
+import net.minecraft.world.flag.FeatureFlagSet;
+#endif
+
+#if MC_VER <= MC_1_20_4
+import net.minecraft.world.level.chunk.ChunkStatus;
+#else
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+#endif
+
+#if MC_VER <= MC_1_21_11
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.ColorResolver;
+#endif
+
+#if MC_VER > MC_1_21_10
+import net.minecraft.world.attribute.EnvironmentAttributeReader;
+import org.jspecify.annotations.NonNull;
+#endif
 
 /**
  * A fake level that doesn't have any chunks. <br><br>
@@ -77,6 +94,8 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	private final ServerLevel serverLevel;
 	private final IHeightGetter heightGetter;
 	private final RandomSource random;
+	/** for MC 26.4 and newer this is null until {@link RoughWorldGenLevel#setTreeSettings} is called */
+	@Nullable
 	private BiomeManager biomeManager;
 	private final int seaLevel;
 	private final int minY;
@@ -115,7 +134,11 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		this.seaLevel = seaLevel;
 		this.heightGetter = heightGetter;
 		this.random = random;
+		#if MC_VER <= MC_1_21_1
+		this.minY = serverLevel.getMinBuildHeight();
+		#else
 		this.minY = serverLevel.getMinY();
+		#endif
 		this.height = serverLevel.getHeight();
 		this.heightByColumn.defaultReturnValue(HEIGHT_NOT_FOUND);
 		this.placedHeightByColumn.defaultReturnValue(HEIGHT_NOT_FOUND);
@@ -124,7 +147,9 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		#if MC_VER <= MC_26_3_0
 		this.biomeManager = new BiomeManager(serverLevel::getUncachedNoiseBiome, BiomeManager.obfuscateSeed(serverLevel.getSeed()));
 		#else
-		this.biomeManager = new BiomeManager(serverLevel::getUncachedBiome, BiomeManager.obfuscateSeed(serverLevel.getSeed()));
+		// MC 26.4's getUncachedBiome() uses block positions instead of quart positions,
+		// so it can't be used here, getUncachedBiome() falls back to the server level instead
+		this.biomeManager = null;
 		#endif
 	}
 	
@@ -154,10 +179,23 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	 */
 	public Long2ObjectOpenHashMap<BlockState> getPlacedBlocks() { return this.placedBlocks; }
 	
+	/**
+	 * Packs an X/Z block position into a single long,
+	 * used as the key for every rough generation column map.
+	 */
+	public static long packColumnPos(int blockX, int blockZ)
+	{
+		#if MC_VER <= MC_1_21_11
+		return ChunkPos.asLong(blockX, blockZ);
+		#else
+		return ChunkPos.pack(blockX, blockZ);
+		#endif
+	}
+	
 	/** @return the block position directly above the terrain, ignores water and placed blocks */
 	public int getTerrainHeight(int blockX, int blockZ)
 	{
-		long columnKey = ChunkPos.pack(blockX, blockZ);
+		long columnKey = packColumnPos(blockX, blockZ);
 		int terrainHeight = this.heightByColumn.get(columnKey);
 		if (terrainHeight == HEIGHT_NOT_FOUND)
 		{
@@ -178,7 +216,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 			return GROUND;
 		}
 		
-		long columnKey = ChunkPos.pack(blockX, blockZ);
+		long columnKey = packColumnPos(blockX, blockZ);
 		BlockState ground = this.groundByColumn.get(columnKey);
 		if (ground == null)
 		{
@@ -237,7 +275,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		if (this.groundGetter != null
 			&& Heightmap.Types.OCEAN_FLOOR.isOpaque().test(blockState))
 		{
-			long columnKey = ChunkPos.pack(pos.getX(), pos.getZ());
+			long columnKey = packColumnPos(pos.getX(), pos.getZ());
 			if (blockY >= this.placedHeightByColumn.get(columnKey))
 			{
 				this.placedHeightByColumn.put(columnKey, blockY + 1);
@@ -278,7 +316,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		Long2IntOpenHashMap placedHeights = (type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES) ? this.placedHeightNoLeavesByColumn : this.placedHeightByColumn;
 		int terrainHeight = Math.max(
 			this.getTerrainHeight(blockX, blockZ),
-			placedHeights.get(ChunkPos.pack(blockX, blockZ))); // always the lowest possible height for structures
+			placedHeights.get(packColumnPos(blockX, blockZ))); // always the lowest possible height for structures
 		boolean ignoreWater = (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG);
 		return ignoreWater ? terrainHeight : Math.max(terrainHeight, this.seaLevel);
 	}
@@ -303,7 +341,7 @@ public class RoughWorldGenLevel implements WorldGenLevel
 		
 		if (this.emptyChunk == null)
 		{
-			this.emptyChunk = new ProtoChunk(new ChunkPos(chunkX, chunkZ), UpgradeData.EMPTY, this, this.serverLevel.palettedContainerFactory(), null);
+			this.emptyChunk = ChunkFileReader.CreateProtoChunk(this.serverLevel, new ChunkPos(chunkX, chunkZ));
 		}
 		return this.emptyChunk;
 	}
@@ -315,8 +353,22 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public Holder<Biome> getUncachedNoiseBiome(int quartX, int quartY, int quartZ) { return this.serverLevel.getUncachedNoiseBiome(quartX, quartY, quartZ); }
 	#else
+	/**
+	 * MC 26.4 removed getBiomeManager(), so biome lookups (IE feature biome checks)
+	 * end up here since {@link RoughWorldGenLevel#getChunk} doesn't return a chunk.
+	 */
 	@Override
-	public Holder<Biome> getUncachedBiome(int quartX, int quartY, int quartZ) { return this.serverLevel.getUncachedBiome(quartX, quartY, quartZ); }
+	public @NonNull Holder<Biome> getUncachedBiome(int blockX, int blockY, int blockZ)
+	{
+		if (this.biomeManager != null)
+		{
+			return this.biomeManager.getBiome(blockX, blockY, blockZ);
+		}
+		else
+		{
+			return this.serverLevel.getUncachedBiome(blockX, blockY, blockZ);
+		}
+	}
 	#endif
 	
 	//endregion
@@ -337,14 +389,21 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public ChunkSource getChunkSource() { return this.serverLevel.getChunkSource(); }
 	@Override
 	public RegistryAccess registryAccess() { return this.serverLevel.registryAccess(); }
+	#if MC_VER > MC_1_19_2
 	@Override
 	public FeatureFlagSet enabledFeatures() { return this.serverLevel.enabledFeatures(); }
+	#endif
 	@Override
 	public LevelData getLevelData() { return this.serverLevel.getLevelData(); }
 	@Override
 	public DimensionType dimensionType() { return this.serverLevel.dimensionType(); }
+	#if MC_VER <= MC_1_21_10
+	@Override
+	public long dayTime() { return this.serverLevel.dayTime(); }
+	#else
 	@Override
 	public EnvironmentAttributeReader environmentAttributes() { return EnvironmentAttributeReader.EMPTY; }
+	#endif
 	@Override
 	public WorldBorder getWorldBorder() { return this.serverLevel.getWorldBorder(); }
 	@Override
@@ -357,6 +416,13 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public int getBrightness(LightLayer layer, BlockPos pos) { return 0; }
 	@Override
 	public int getRawBrightness(BlockPos pos, int darkening) { return 0; }
+	#if MC_VER <= MC_1_21_11
+	/** only used for rendering */
+	@Override
+	public float getShade(Direction direction, boolean shade) { return 1.0f; }
+	@Override
+	public int getBlockTint(BlockPos pos, ColorResolver colorResolver) { return colorResolver.getColor(this.biomeManager.getBiome(pos).value(), pos.getX(), pos.getZ()); }
+	#endif
 	@Override
 	public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) { return new DifficultyInstance(this.serverLevel.getDifficulty(), 0L, 0L, 0.0f); }
 	
@@ -366,8 +432,15 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	public RandomSource getRandom() { return this.random; }
 	@Override
 	public int getSeaLevel() { return this.seaLevel; }
+	#if MC_VER <= MC_1_21_1
+	@Override
+	public int getMinBuildHeight() { return this.minY; }
+	/** MC renamed getMinBuildHeight() to getMinY() in 1.21.3, this keeps our code consistent */
+	public int getMinY() { return this.minY; }
+	#else
 	@Override
 	public int getMinY() { return this.minY; }
+	#endif
 	@Override
 	public int getHeight() { return this.height; }
 	@Override
@@ -402,14 +475,26 @@ public class RoughWorldGenLevel implements WorldGenLevel
 	@Override
 	public List<? extends Player> players() { return Collections.emptyList(); }
 	
+	#if MC_VER <= MC_1_21_4
+	@Override
+	public void playSound(@Nullable Player except, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) { }
+	@Override
+	public void levelEvent(@Nullable Player source, int type, BlockPos pos, int data) { }
+	#else
 	@Override
 	public void playSound(@Nullable Entity except, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) { }
 	@Override
-	public void addParticle(ParticleOptions particle, double x, double y, double z, double velX, double velY, double velZ) { }
-	@Override
 	public void levelEvent(@Nullable Entity source, int type, BlockPos pos, int data) { }
+	#endif
+	@Override
+	public void addParticle(ParticleOptions particle, double x, double y, double z, double velX, double velY, double velZ) { }
+	#if MC_VER <= MC_1_20_4
+	@Override
+	public void gameEvent(GameEvent gameEvent, Vec3 position, GameEvent.Context context) { }
+	#else
 	@Override
 	public void gameEvent(Holder<GameEvent> gameEvent, Vec3 position, GameEvent.Context context) { }
+	#endif
 	
 	//endregion
 	

@@ -1,8 +1,8 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class DhRoughBlockColumn { }
 
 #else
@@ -54,7 +54,7 @@ public final class DhRoughBlockColumn
 	/** 
 	 * Groups every block placed in the given level by its column. 
 	 * 
-	 * @return keys are from {@link ChunkPos#pack(int, int)} using block positions
+	 * @return keys are from {@link RoughWorldGenLevel#packColumnPos(int, int)} using block positions
 	 */
 	public static Long2ObjectOpenHashMap<DhRoughBlockColumn> createColumns(RoughWorldGenLevel level)
 	{
@@ -81,7 +81,7 @@ public final class DhRoughBlockColumn
 			}
 			
 			positionsByColumn
-				.computeIfAbsent(ChunkPos.pack(blockX, blockZ), (key) -> new LongArrayList())
+				.computeIfAbsent(RoughWorldGenLevel.packColumnPos(blockX, blockZ), (key) -> new LongArrayList())
 				.add(blockPos);
 		}
 		
