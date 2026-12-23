@@ -8,7 +8,7 @@ public class RoughHeightChunkGenerator { }
 #else
 
 import com.mojang.serialization.MapCodec;
-import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.RoughWorldGenLevel;
+import com.seibel.distanthorizons.common.wrappers.worldGeneration.mimicObject.roughSurface.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
@@ -44,7 +44,7 @@ import java.util.function.BiConsumer;
 public class RoughHeightChunkGenerator extends ChunkGenerator
 {
 	private final ChunkGenerator parent;
-	private final RoughWorldGenLevel.IHeightGetter heightGetter;
+	private final DhRoughWorldGenLevel.IHeightGetter heightGetter;
 	
 	
 	
@@ -52,7 +52,7 @@ public class RoughHeightChunkGenerator extends ChunkGenerator
 	// constructor //
 	//=============//
 	
-	public RoughHeightChunkGenerator(ChunkGenerator parent, RoughWorldGenLevel.IHeightGetter heightGetter)
+	public RoughHeightChunkGenerator(ChunkGenerator parent, DhRoughWorldGenLevel.IHeightGetter heightGetter)
 	{
 		super(parent.getBiomeSource());
 		this.parent = parent;
