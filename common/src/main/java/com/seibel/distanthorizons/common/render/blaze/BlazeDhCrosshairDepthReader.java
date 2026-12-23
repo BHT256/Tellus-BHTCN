@@ -49,12 +49,16 @@ import com.seibel.distanthorizons.api.interfaces.render.IDhApiBlazeTextureWrappe
 import com.seibel.distanthorizons.common.render.openGl.GlDhCrosshairDepthReader;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GlDhFramebuffer;
 import com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftRenderWrapper;
+import com.seibel.distanthorizons.core.logging.DhLogger;
+import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.render.CameraZoom;
 import com.seibel.distanthorizons.core.render.RenderParam;
 
 /** Reads DH's depth under the crosshair while zoomed, without waiting on the GPU */
 public class BlazeDhCrosshairDepthReader
 {
+	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
+
 	private static final GpuDevice GPU_DEVICE = RenderSystem.getDevice();
 	private static final CommandEncoder COMMAND_ENCODER = GPU_DEVICE.createCommandEncoder();
 
@@ -64,6 +68,7 @@ public class BlazeDhCrosshairDepthReader
 	private GpuBuffer depthBuffer;
 	/** null when no copy is running */
 	private GpuFence copyFence;
+	private boolean textureCastFailLogged = false;
 	#if MC_VER <= MC_26_3_0
 	/** used on MC's OpenGL backend */
 	private GlDhFramebuffer glDepthFramebuffer;
@@ -76,9 +81,23 @@ public class BlazeDhCrosshairDepthReader
 	/** does nothing if a read is already in progress (doesn't block/stutter the frame) */
 	public void tryRead(IDhApiBlazeTextureWrapper depthTexture, RenderParam renderParams)
 	{
-		// see AbstractDhApiRenderDefinition#getDepthTextureWrapper
-		Object[] mcObjects = (Object[]) depthTexture.getWrappedMcObject();
-		GpuTexture gpuTexture = (GpuTexture) mcObjects[0];
+		GpuTexture gpuTexture;
+		try
+		{
+			// see AbstractDhApiRenderDefinition#getDepthTextureWrapper
+			Object[] mcObjects = (Object[]) depthTexture.getWrappedMcObject();
+			gpuTexture = (GpuTexture) mcObjects[0];
+		}
+		catch (Exception e)
+		{
+			// only log this error once per session
+			if (!this.textureCastFailLogged)
+			{
+				this.textureCastFailLogged = true;
+				LOGGER.error("Unable to get the depth texture from render definition ["+renderParams.renderDefinition.getName()+"], error: ["+e.getMessage()+"].", e);
+			}
+			return;
+		}
 
 		#if MC_VER <= MC_26_3_0
 		// MC's OpenGL depth copy is broken before 26.4
