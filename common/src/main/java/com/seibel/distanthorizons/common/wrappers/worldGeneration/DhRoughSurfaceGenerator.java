@@ -330,7 +330,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ);
 						if (treeColumn != null)
 						{
-							int heightOffset = (surfaceHeight + levelMinHeight) - DhRoughTreeGenerator.DhTreeCanopy.GROUND_HEIGHT;
+							// the canopy was generated on flat ground, move it to this column's height
+							int heightOffset = (surfaceHeight + levelMinHeight) - treeColumn.terrainHeight;
 							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, waterHeight, biomeWrapper);
 						}
 					}
@@ -1140,7 +1141,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			{
 				try
 				{
-					this.treeGenerator = new DhRoughTreeGenerator(this.serverLevel, this.chunkGenerator);
+					// the wrapper's "max height" is the level's height in blocks, not the highest block position
+					this.treeGenerator = new DhRoughTreeGenerator(this.serverLevel, this.chunkGenerator,
+						serverLevelWrapper.getMinHeight(), serverLevelWrapper.getMaxHeight());
 				}
 				catch (Exception e)
 				{
