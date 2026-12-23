@@ -20,6 +20,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
@@ -312,6 +313,9 @@ public final class DhRoughStructureGenerator
 	private StructureStart createStructureStart(StructureSet structureSet, ChunkPos chunkPos, DhRoughHeightMap dhHeightMap)
 	{
 		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, dhHeightMap);
+		#if MC_VER > MC_26_2_0
+		Climate.Sampler climateSampler = this.randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
+		#endif
 		
 		
 		// TODO move this inner code into a method or something so we don't have 2 layers of pre-processors
@@ -375,8 +379,6 @@ public final class DhRoughStructureGenerator
 		}
 		return null;
 		#else
-		Climate.Sampler climateSampler = this.randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
-		
 		StructureStart start = structureSet.tryGenerateStartInChunk(
 			roughChunkGenerator, this.serverLevel.registryAccess(),
 			this.structureState, chunkPos, this.serverLevel, 

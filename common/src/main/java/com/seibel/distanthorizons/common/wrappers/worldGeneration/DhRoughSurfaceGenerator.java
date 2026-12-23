@@ -96,6 +96,12 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	 * where re-using the canopy is almost free.
 	 */
 	private static final byte MAX_REAL_TREE_DETAIL_LEVEL = 0;
+	/**
+	 * Ground cover (IE grass and flowers) is only rendered as block models at the block detail level,
+	 * so generating it for anything larger would be wasted time. <br>
+	 * Must be less than or equal to {@link #MAX_REAL_TREE_DETAIL_LEVEL} since it's placed alongside the real trees.
+	 */
+	private static final byte MAX_GROUND_COVER_DETAIL_LEVEL = LodUtil.BLOCK_DETAIL_LEVEL;
 	/** canopy trees can't be placed in water deeper than this, MC allows some swamp trees to be in shallow water */
 	private static final int MAX_CANOPY_WATER_DEPTH = 2;
 	
@@ -234,6 +240,11 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				chunkPosMinX, chunkPosMinZ, width, detailLevel, 
 				heightmap, biomeGetter, structures);
 			
+			// Ground cover needs its own step so the renderer knows these columns have block models
+			// while chunk generation still replaces them, if enabled.
+			boolean groundCoverGenerated = (treeBlockColumnByBlockPos != null && detailLevel <= MAX_GROUND_COVER_DETAIL_LEVEL);
+			EDhApiWorldGenerationStep generationStep = groundCoverGenerated ? EDhApiWorldGenerationStep.ROUGH_FEATURES : EDhApiWorldGenerationStep.SURFACE;
+			
 			for (int x = 0; x < width; x++)
 			{
 				for (int z = 0; z < width; z++)
@@ -351,7 +362,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						this.addSnowToTopBlock(apiDataPoints);
 					}
 					
-					pooledFullDataSource.setApiDataPointColumn(x, z, EDhApiWorldGenerationStep.SURFACE, apiDataPoints);
+					pooledFullDataSource.setApiDataPointColumn(x, z, generationStep, apiDataPoints);
 				}
 			}
 		}
@@ -531,7 +542,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		int widthInChunks = blockWidth / LodUtil.CHUNK_WIDTH;
 		treeGenerator.generateTrees(level,
 			chunkPosMinX - 1, chunkPosMinZ - 1,
-			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks);
+			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks,
+			/*includeGroundCover*/ detailLevel <= MAX_GROUND_COVER_DETAIL_LEVEL);
 		return DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level);
 	}
 	
