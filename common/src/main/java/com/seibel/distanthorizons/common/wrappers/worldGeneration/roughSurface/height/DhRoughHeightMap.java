@@ -3,7 +3,7 @@ package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.
 #if MC_VER <= MC_1_18_2
 
 /** this only works for MC 1.19.2 and newer */
-public class DhRoughHeightGrid { }
+public class DhRoughHeightMap { }
 
 #else
 

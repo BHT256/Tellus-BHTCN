@@ -1,8 +1,8 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_1_18_2
 
-/** this only works for MC 26.3 and newer */
+/** this only works for MC 1.19.2 and newer */
 public class DhRoughStructure { }
 
 #else
