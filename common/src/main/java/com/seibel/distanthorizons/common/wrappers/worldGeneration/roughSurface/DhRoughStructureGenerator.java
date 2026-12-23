@@ -43,8 +43,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 
 #if MC_VER > MC_1_19_2
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
@@ -73,13 +73,7 @@ public final class DhRoughStructureGenerator
 	private static final int MAX_STRUCTURE_CHUNK_RADIUS = 8;
 	/** measured in blocks, some structures place blocks slightly outside their bounding box (IE netherrack around ruined portals) */
 	private static final int BOUNDING_BOX_PADDING = 16;
-	
-	/** 
-	 * MC's structure templates are shared between levels and aren't thread safe,
-	 * so only one structure can be generated at a time.
-	 */
-	private static final ReentrantLock GENERATE_LOCK = new ReentrantLock();
-	
+
 	
 	private final ServerLevel serverLevel;
 	private final ChunkGenerator chunkGenerator;
@@ -101,9 +95,8 @@ public final class DhRoughStructureGenerator
 	private final List<Holder<StructureSet>> surfaceStructureSetHolders;
 	
 	/** 
-	 * Structure generation is slow and can only be run on a single thread
-	 * at a time.
-	 * So we want to try re-using any structures we've already generated if possible.
+	 * Structure generation is slow,
+	 * so we want to try re-using any structures we've already generated if possible.
 	 */
 	private final Cache<StructureKey, DhRoughStructure> dhStructureCache = CacheBuilder.newBuilder()
 		.expireAfterAccess(2, TimeUnit.MINUTES)
@@ -273,46 +266,42 @@ public final class DhRoughStructureGenerator
 	private DhRoughStructure getOrGenerateStructure(Holder<StructureSet> structureSetHolder, ChunkPos chunkPos)
 	{
 		StructureKey key = new StructureKey(structureSetHolder.value(), chunkPos);
-		DhRoughStructure dhStructure = this.dhStructureCache.getIfPresent(key);
-		if (dhStructure != null)
-		{
-			return dhStructure;
-		}
-		
-		GENERATE_LOCK.lock(); // TODO do we have to lock globally or could we lock on the specific structure type?
 		try
 		{
-			// another thread may have finished this structure while we were waiting
-			dhStructure = this.dhStructureCache.getIfPresent(key);
-			if (dhStructure == null)
-			{
-				try
-				{
-					DhRoughHeightMap dhHeightMap = new DhRoughHeightMap(this.heightGetter, this.levelMinY);
-					StructureStart structureStart = this.createStructureStart(structureSetHolder.value(), chunkPos, dhHeightMap);
-					
-					if (structureStart != null)
-					{
-						dhStructure = this.placeStructure(structureStart, chunkPos, dhHeightMap);
-					}
-					else
-					{
-						dhStructure = DhRoughStructure.EMPTY;
-					}
-				}
-				catch (Exception e)
-				{
-					this.logErrorOnce("structure set [" + getStructureRegisteredName(structureSetHolder) + "]", e);
-					dhStructure = DhRoughStructure.EMPTY;
-				}
-				
-				this.dhStructureCache.put(key, dhStructure);
-			}
-			return dhStructure;
+			// The cache only lets one thread generate a given key at a time,
+			// any other threads requesting that same key will wait for the first to finish.
+			// Different structures can be generated in parallel,
+			// the same as vanilla's parallel world gen.
+			return this.dhStructureCache.get(key, () -> this.generateStructure(structureSetHolder, chunkPos));
 		}
-		finally
+		catch (ExecutionException e)
 		{
-			GENERATE_LOCK.unlock();
+			// shouldn't happen since generateStructure() catches its own exceptions,
+			// but just in case
+			this.logErrorOnce("structure set [" + getStructureRegisteredName(structureSetHolder) + "]", e);
+			return DhRoughStructure.EMPTY;
+		}
+	}
+	private DhRoughStructure generateStructure(Holder<StructureSet> structureSetHolder, ChunkPos chunkPos)
+	{
+		try
+		{
+			DhRoughHeightMap dhHeightMap = new DhRoughHeightMap(this.heightGetter, this.levelMinY);
+			StructureStart structureStart = this.createStructureStart(structureSetHolder.value(), chunkPos, dhHeightMap);
+
+			if (structureStart != null)
+			{
+				return this.placeStructure(structureStart, chunkPos, dhHeightMap);
+			}
+			else
+			{
+				return DhRoughStructure.EMPTY;
+			}
+		}
+		catch (Exception e)
+		{
+			this.logErrorOnce("structure set [" + getStructureRegisteredName(structureSetHolder) + "]", e);
+			return DhRoughStructure.EMPTY;
 		}
 	}
 	
@@ -327,6 +316,7 @@ public final class DhRoughStructureGenerator
 		ChunkGenerator roughChunkGenerator = new RoughChunkGeneratorWrapper(this.chunkGenerator, dhHeightMap);
 		
 		
+		// TODO move this inner code into a method or something so we don't have 2 layers of pre-processors
 		#if MC_VER <= MC_26_3_0
 		// this must match ChunkGenerator.createStructures()
 		// otherwise we'd pick different structures
