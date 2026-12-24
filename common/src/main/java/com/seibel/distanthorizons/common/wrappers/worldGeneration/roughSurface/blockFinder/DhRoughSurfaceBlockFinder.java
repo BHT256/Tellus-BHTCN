@@ -608,7 +608,7 @@ public final class DhRoughSurfaceBlockFinder
 		 * @param gradientX the height difference between the +X and -X blocks
 		 * @param gradientZ the height difference between the +Z and -Z blocks
 		 */
-		public void findSurfaceBlock(
+		public void calculateSurfaceBlock(
 			Holder<Biome> biome,
 			int blockX, int blockZ,
 			int yAboveSurface, int yAboveWater,

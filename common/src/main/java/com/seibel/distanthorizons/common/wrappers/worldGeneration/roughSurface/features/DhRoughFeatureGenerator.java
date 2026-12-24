@@ -75,7 +75,7 @@ import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
  * without needing chunks. <br><br>
  * 
  * Has two modes: <br>
- * - {@link DhRoughFeatureGenerator#generateTrees}: runs MC's tree generation, 
+ * - {@link DhRoughFeatureGenerator#generateFeatures}: runs MC's tree generation, 
  *      which puts most trees where they should be but gets slow for large areas. 
  *      Can also generate ground cover (IE grass, flowers, and seagrass). <br>
  * - {@link DhRoughFeatureGenerator#getCanopy}: re-uses a small area of trees for the whole biome,
@@ -304,7 +304,7 @@ public final class DhRoughFeatureGenerator
 	 * @param includeGroundCover if true grass, flowers, etc. will also be placed,
 	 *                           this is slower and only useful for LODs that render block models.
 	 */
-	public void generateTrees(
+	public void generateFeatures(
 		DhRoughWorldGenLevel level,
 		// positions are inclusive
 		int minChunkX, int minChunkZ, 

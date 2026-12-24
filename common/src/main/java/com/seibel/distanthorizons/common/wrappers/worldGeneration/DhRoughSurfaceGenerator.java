@@ -92,15 +92,15 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	
 	/** 
 	 * Detail levels above this use {@link DhRoughFeatureGenerator#getCanopy} 
-	 * instead of running MC's tree generation for every chunk. <br>
+	 * instead of running MC's tree/feature generation for every chunk. <br>
 	 * MC's tree generation is about 1ms per chunk, so using it for detail level 1 would make requests about 3x slower,
-	 * where re-using the canopy is almost free.
+	 * where re-using a canopy is almost free.
 	 */
-	private static final byte MAX_REAL_TREE_DETAIL_LEVEL = 0;
+	private static final byte MAX_REAL_FEATURE_DETAIL_LEVEL = 0;
 	/**
 	 * Ground cover (IE grass and flowers) is only rendered as block models at the block detail level,
 	 * so generating it for anything larger would be wasted time. <br>
-	 * Must be less than or equal to {@link #MAX_REAL_TREE_DETAIL_LEVEL} since it's placed alongside the real trees.
+	 * Must be less than or equal to {@link #MAX_REAL_FEATURE_DETAIL_LEVEL} since it's placed alongside the real trees.
 	 */
 	private static final byte MAX_GROUND_COVER_DETAIL_LEVEL = LodUtil.BLOCK_DETAIL_LEVEL;
 	/** canopy trees can't be placed in water deeper than this, MC allows some swamp trees to be in shallow water */
@@ -236,15 +236,17 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			
 			DhRoughSurfaceBlockFinder.Request surfaceBlockRequest = this.genParams.surfaceBlockFinder.createRequest();
 			
-			List<DhRoughStructure> structures = this.getStructures(chunkPosMinX, chunkPosMinZ, width, detailLevel);
-			Dh2DPosObjectMap<DhRoughBlockColumn> treeBlockColumnByBlockPos = this.generateTrees(
+			List<DhRoughStructure> dhRoughStructureList = this.getStructures(chunkPosMinX, chunkPosMinZ, width, detailLevel);
+			Dh2DPosObjectMap<DhRoughBlockColumn> treeBlockColumnByBlockPos = this.generateFeatures(
 				chunkPosMinX, chunkPosMinZ, width, detailLevel, 
-				heightmap, biomeGetter, structures);
+				heightmap, biomeGetter, dhRoughStructureList);
 			
-			// Ground cover needs its own step so the renderer knows these columns have block models
+			// Ground cover needs its own generation step so the renderer knows these columns have block models
 			// while chunk generation still replaces them, if enabled.
 			boolean groundCoverGenerated = (treeBlockColumnByBlockPos != null && detailLevel <= MAX_GROUND_COVER_DETAIL_LEVEL);
 			EDhApiWorldGenerationStep generationStep = groundCoverGenerated ? EDhApiWorldGenerationStep.ROUGH_FEATURES : EDhApiWorldGenerationStep.SURFACE;
+			
+			
 			
 			for (int x = 0; x < width; x++)
 			{
@@ -256,27 +258,33 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					
 					// surface height
-					int relativeYAboveSurface = (int) heightmap.getLong(x + width * z);
-					for (int i = 0; i < structures.size(); i++)
+					int relativeSurfaceHeight = (int) heightmap.getLong(x + width * z);
+					for (int i = 0; i < dhRoughStructureList.size(); i++)
 					{
-						DhRoughBlockColumn structureColumn = structures.get(i).getBlockColumn(blockX, blockZ);
-						if (structureColumn != null)
+						DhRoughBlockColumn structureBlockColumn = dhRoughStructureList.get(i).getBlockColumn(blockX, blockZ);
+						if (structureBlockColumn != null)
 						{
-							relativeYAboveSurface = structureColumn.yAboveSurface - levelMinHeight;
+							relativeSurfaceHeight = structureBlockColumn.yAboveSurface;
 						}
 						else
 						{
 							// flatten the ground around buildings
-							relativeYAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, relativeYAboveSurface + levelMinHeight) - levelMinHeight;
+							relativeSurfaceHeight = 
+								dhRoughStructureList
+								.get(i)
+								.getAdjustedYAboveSurface(blockX, blockZ, relativeSurfaceHeight + levelMinHeight);
 						}
+						
+						relativeSurfaceHeight -= levelMinHeight;
 					}
 					
+					
 					// water height
-					int relativeYAboveWater = NO_WATER_HEIGHT;
-					if (relativeYAboveSurface < this.genParams.relativeSeaLevel)
+					int relativeWaterHeight = NO_WATER_HEIGHT;
+					if (relativeSurfaceHeight < this.genParams.relativeSeaLevel)
 					{
 						// if the surface is 
-						relativeYAboveWater = this.genParams.relativeSeaLevel;
+						relativeWaterHeight = this.genParams.relativeSeaLevel;
 					}
 					
 					
@@ -284,97 +292,112 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					Holder<Biome> biomeHolder = getBiomeAtBlockPos(
 						biomeGetter,
 						blockX,
-						relativeYAboveSurface + levelMinHeight, // convert from level relative to block position
+						relativeSurfaceHeight + levelMinHeight, // convert from level relative to block position
 						blockZ);
 					IBiomeWrapper biomeWrapper = BiomeWrapper.getBiomeWrapper(biomeHolder, this.serverLevelWrapper);
 					
 					
 					// surface block
-					surfaceBlockRequest.findSurfaceBlock(
-						biomeHolder,
-						blockX, blockZ,
-						relativeYAboveSurface + levelMinHeight,
-						(relativeYAboveWater != NO_WATER_HEIGHT) ? (relativeYAboveWater + levelMinHeight) : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
-						getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ true),
-						getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ false));
-					
-					// the surface may have been lowered and/or covered with water
-					relativeYAboveSurface = surfaceBlockRequest.yAboveSurface - levelMinHeight;
-					if (surfaceBlockRequest.yAboveWater != DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT)
+					IBlockStateWrapper surfaceBlock;
 					{
-						relativeYAboveWater = surfaceBlockRequest.yAboveWater - levelMinHeight;
+						surfaceBlockRequest.calculateSurfaceBlock(
+							biomeHolder,
+							blockX, blockZ,
+							relativeSurfaceHeight + levelMinHeight,
+							(relativeWaterHeight != NO_WATER_HEIGHT) ? (relativeWaterHeight + levelMinHeight) : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
+							getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ true),
+							getSurfaceGradient(heightmap, width, detailLevel, x, z, /*alongX*/ false)
+						);
+						
+						// the surface may have been lowered and/or covered with water
+						relativeSurfaceHeight = surfaceBlockRequest.yAboveSurface - levelMinHeight; // - levelHeight to convert to a relative height
+						if (surfaceBlockRequest.yAboveWater != DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT)
+						{
+							relativeWaterHeight = surfaceBlockRequest.yAboveWater - levelMinHeight;
+						}
+						surfaceBlock = surfaceBlockRequest.blockStateWrapper;
 					}
-					IBlockStateWrapper surfaceBlock = surfaceBlockRequest.blockStateWrapper;
+					
 					
 					
 					// snow/ice
-					#if MC_VER <= MC_26_2_0
-					boolean isFrozen = biomeWrapper.isColdBiome();
-					#else
-					boolean isFrozen = this.isColumnFrozen(
-						biomeHolder, surfaceBlock,
-						blockX, blockZ,
-						relativeYAboveSurface, relativeYAboveWater);
-					#endif
+					boolean isFrozen;
+					{
+						#if MC_VER <= MC_26_2_0
+					    isFrozen = biomeWrapper.isColdBiome();
+					    #else
+						isFrozen = this.isColumnFrozen(
+							biomeHolder, surfaceBlock,
+							blockX, blockZ,
+							relativeSurfaceHeight, relativeWaterHeight);
+						#endif
+					}
 					
 					
-					// populate datasource
-					this.populateApiDataPoints(
+					// populate the base surface data
+					// (surface block/height, sea-level water, and air to the world height)
+					this.populateSurfaceWaterAir(
 						apiDataPoints, 
-						relativeYAboveWater, relativeYAboveSurface, 
+						relativeWaterHeight, relativeSurfaceHeight, 
 						isFrozen, surfaceBlock, biomeWrapper, 
 						this.genParams.relativeMaxHeight);
 					
 					
 					// trees and structures
-					if (treeBlockColumnByBlockPos != null)
 					{
-						DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
-						if (treeColumn != null)
+						//int k = ""; // TODO
+						
+						if (treeBlockColumnByBlockPos != null)
 						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
+							DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
+							if (treeColumn != null)
+							{
+								apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, relativeWaterHeight, biomeWrapper, this.genParams.relativeMaxHeight);
+							}
 						}
-					}
-					else if (surfaceBlockRequest.usedSurfaceRules
-						&& canSupportCanopy(surfaceBlockRequest.blockState)
-						&& !hasStructureBlocks(structures, blockX, blockZ)
-						&& (relativeYAboveWater == NO_WATER_HEIGHT || relativeYAboveWater - relativeYAboveSurface <= MAX_CANOPY_WATER_DEPTH))
-					{
-						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ false);
-						if (treeColumn != null)
+						else if (surfaceBlockRequest.usedSurfaceRules
+							&& canSupportCanopy(surfaceBlockRequest.blockState)
+							&& !hasStructureBlocks(dhRoughStructureList, blockX, blockZ)
+							&& (relativeWaterHeight == NO_WATER_HEIGHT || relativeWaterHeight - relativeSurfaceHeight <= MAX_CANOPY_WATER_DEPTH))
 						{
-							// the canopy was generated on flat ground, move it to this column's height
-							int heightOffset = (relativeYAboveSurface + levelMinHeight) - treeColumn.yAboveSurface;
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
+							DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ false);
+							if (treeColumn != null)
+							{
+								// the canopy was generated on flat ground, move it to this column's height
+								int heightOffset = (relativeSurfaceHeight + levelMinHeight) - treeColumn.yAboveSurface;
+								apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, relativeWaterHeight, biomeWrapper, this.genParams.relativeMaxHeight);
+							}
 						}
-					}
-					else if (surfaceBlockRequest.usedSurfaceRules
-						&& relativeYAboveWater != NO_WATER_HEIGHT
-						&& relativeYAboveWater - relativeYAboveSurface > MAX_CANOPY_WATER_DEPTH
-						&& canSupportUnderwaterCanopy(surfaceBlockRequest.blockState)
-						&& !hasStructureBlocks(structures, blockX, blockZ))
-					{
-						// underwater features, IE coral
-						DhRoughBlockColumn coralColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ true);
-						if (coralColumn != null)
+						else if (surfaceBlockRequest.usedSurfaceRules
+							&& relativeWaterHeight != NO_WATER_HEIGHT
+							&& relativeWaterHeight - relativeSurfaceHeight > MAX_CANOPY_WATER_DEPTH
+							&& canSupportUnderwaterCanopy(surfaceBlockRequest.blockState)
+							&& !hasStructureBlocks(dhRoughStructureList, blockX, blockZ))
 						{
-							// the canopy was generated on flat ground, move it to this column's height...
-							int heightOffset = (relativeYAboveSurface + levelMinHeight) - coralColumn.yAboveSurface;
-							// ...and cut off anything that would reach the top water block, since coral is only placed in water
-							int maxRelativeY = relativeYAboveWater - 1;
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, coralColumn, heightOffset, relativeYAboveWater, biomeWrapper, maxRelativeY);
+							// underwater features, IE coral
+							DhRoughBlockColumn coralColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ true);
+							if (coralColumn != null)
+							{
+								// the canopy was generated on flat ground, move it to this column's height...
+								int heightOffset = (relativeSurfaceHeight + levelMinHeight) - coralColumn.yAboveSurface;
+								// ...and cut off anything that would reach the top water block, since coral is only placed in water
+								int maxRelativeY = relativeWaterHeight - 1;
+								apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, coralColumn, heightOffset, relativeWaterHeight, biomeWrapper, maxRelativeY);
+							}
+						}
+						
+						for (int i = 0; i < dhRoughStructureList.size(); i++)
+						{
+							DhRoughBlockColumn structureColumn = dhRoughStructureList.get(i).getBlockColumn(blockX, blockZ);
+							if (structureColumn != null)
+							{
+								apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeWaterHeight, biomeWrapper, this.genParams.relativeMaxHeight);
+							}
 						}
 					}
 					
-					for (int i = 0; i < structures.size(); i++)
-					{
-						DhRoughBlockColumn structureColumn = structures.get(i).getBlockColumn(blockX, blockZ);
-						if (structureColumn != null)
-						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
-						}
-					}
 					
+					// snow on surfaces
 					if (isFrozen)
 					{
 						this.addSnowToTopBlock(apiDataPoints);
@@ -393,7 +416,12 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		
 		resultConsumer.accept(pooledFullDataSource);
 	}
-	private void populateApiDataPoints(
+	
+	
+	// generator helpers //
+	//region generator helpers
+	
+	private void populateSurfaceWaterAir(
 		ArrayList<DhApiTerrainDataPoint> apiDataPoints, 
 		int relativeYAboveWater, int relativeYAboveSurface, 
 		boolean isFrozen, 
@@ -475,7 +503,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		}
 	}
 	
-	
 	private List<DhRoughStructure> getStructures(int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel)
 	{
 		DhRoughStructureGenerator structureGenerator = this.genParams.structureGenerator;
@@ -493,152 +520,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			minBlockX + blockWidth - 1, minBlockZ + blockWidth - 1);
 	}
 	
-	/** @return null if {@link DhRoughFeatureGenerator#getCanopy} should be used instead */
-	@Nullable
-	private Dh2DPosObjectMap<DhRoughBlockColumn> generateTrees(
-		int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel,
-		LongArrayList heightmap, IBiomeGetter biomeGetter, List<DhRoughStructure> structures)
-	{
-		DhRoughFeatureGenerator treeGenerator = this.genParams.treeGenerator;
-		DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
-		if (treeGenerator == null
-			|| blockFinderRequest == null
-			|| detailLevel > MAX_REAL_TREE_DETAIL_LEVEL)
-		{
-			return null;
-		}
-		
-		int minBlockX = chunkPosMinX * 16;
-		int minBlockZ = chunkPosMinZ * 16;
-		int blocksPerColumn = BitShiftUtil.powerOfTwo(detailLevel);
-		int blockWidth = width * blocksPerColumn;
-		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
-		int seaLevel = this.genParams.chunkGenerator.getSeaLevel();
-		
-		// the heightmap doesn't include trees just outside this LOD
-		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findYAboveSurface, levelMinHeight);
-		DhRoughWorldGenLevel.IHeightGetter heightGetter = (blockX, blockZ) ->
-		{
-			int relativeX = blockX - minBlockX;
-			int relativeZ = blockZ - minBlockZ;
-			int height;
-			if (relativeX >= 0 && relativeX < blockWidth
-				&& relativeZ >= 0 && relativeZ < blockWidth)
-			{
-				height = (int) heightmap.getLong((relativeX / blocksPerColumn) + width * (relativeZ / blocksPerColumn)) + levelMinHeight;
-			}
-			else
-			{
-				height = outsideHeightGrid.getYAboveSurface(blockX, blockZ);
-			}
-			
-			return getStructureAdjustedYAboveSurface(structures, blockX, blockZ, height);
-		};
-		
-		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
-			this.genParams.serverLevel, seaLevel, heightGetter,
-			new WorldgenRandom(new XoroshiroRandomSource(0L)));
-		level.setTreeSettings(
-			biomeGetter::getNoiseBiome,
-			(blockX, blockZ, yAboveSurface) ->
-			{
-				if (hasStructureBlocks(structures, blockX, blockZ))
-				{
-					// don't grow trees inside buildings
-					return Blocks.STONE.defaultBlockState();
-				}
-				
-				blockFinderRequest.findSurfaceBlock(
-					getBiomeAtBlockPos(biomeGetter, blockX, yAboveSurface, blockZ),
-					blockX, blockZ, yAboveSurface,
-					(yAboveSurface < seaLevel) ? seaLevel : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
-					level.getYAboveSurface(blockX + 1, blockZ) - level.getYAboveSurface(blockX - 1, blockZ),
-					level.getYAboveSurface(blockX, blockZ + 1) - level.getYAboveSurface(blockX, blockZ - 1));
-				return blockFinderRequest.blockState;
-			});
-		
-		int widthInChunks = blockWidth / LodUtil.CHUNK_WIDTH;
-		treeGenerator.generateTrees(level,
-			chunkPosMinX - 1, chunkPosMinZ - 1,
-			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks,
-			/*includeGroundCover*/ detailLevel <= MAX_GROUND_COVER_DETAIL_LEVEL);
-		return DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level);
-	}
-	
-	/** @param underwater if true the underwater canopy (IE coral) will be used instead of trees */
-	@Nullable
-	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ, boolean underwater)
-	{
-		DhRoughFeatureGenerator treeGenerator = this.genParams.treeGenerator;
-		if (treeGenerator == null)
-		{
-			return null;
-		}
-		
-		DhRoughFeatureGenerator.IGroundBlockGetter groundBlockGetter = (biome, groundX, groundZ, yAboveSurface) ->
-		{
-			// only called once per biome, so creating a new request each time isn't an issue
-			DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
-			if (blockFinderRequest == null)
-			{
-				return underwater ? Blocks.SAND.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
-			}
-			
-			// the underwater canopy's ground is below sea level, so surface rules should use the ocean floor's blocks
-			int yAboveWater = underwater ? this.genParams.chunkGenerator.getSeaLevel() : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT;
-			blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, yAboveSurface, yAboveWater, 0, 0);
-			return blockFinderRequest.blockState;
-		};
-		
-		DhRoughFeatureGenerator.DhTreeCanopy canopy = underwater
-			? treeGenerator.getUnderwaterCanopy(biomeHolder, groundBlockGetter)
-			: treeGenerator.getCanopy(biomeHolder, groundBlockGetter);
-		return (canopy != null) ? canopy.getBlockColumn(blockX, blockZ) : null;
-	}
-	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
-	{
-		for (int i = 0; i < structures.size(); i++)
-		{
-			if (structures.get(i).getBlockColumn(blockX, blockZ) != null)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-	/** @param yAboveSurface the block position directly above the surface */
-	private static int getStructureAdjustedYAboveSurface(List<DhRoughStructure> structures, int blockX, int blockZ, int yAboveSurface)
-	{
-		for (int i = 0; i < structures.size(); i++)
-		{
-			yAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, yAboveSurface);
-		}
-		return yAboveSurface;
-	}
-	private static boolean canSupportCanopy(@Nullable BlockState surfaceBlock)
-	{
-		if (surfaceBlock == null)
-		{
-			return false;
-		}
-		
-		#if MC_VER <= MC_1_21_11
-		// closest match to the newer "supports vegetation" tag
-		return surfaceBlock.is(BlockTags.DIRT)
-		#else
-		return surfaceBlock.is(BlockTags.SUPPORTS_VEGETATION)
-		#endif
-			|| surfaceBlock.is(Blocks.SNOW_BLOCK) // snowy mountains
-			|| surfaceBlock.is(Blocks.POWDER_SNOW)
-			|| surfaceBlock.is(Blocks.END_STONE); // chorus plants
-	}
-	/** solid ocean floors, coral won't generate on blocks like magma */
-	private static boolean canSupportUnderwaterCanopy(@Nullable BlockState surfaceBlock)
-	{
-		return surfaceBlock != null
-			&& surfaceBlock.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)
-			&& !surfaceBlock.is(Blocks.MAGMA_BLOCK);
-	}
 	
 	/** 
 	 * Replaces part of the given column with a tree or structure's blocks.
@@ -677,7 +558,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 				i = endIndex;
 				continue;
 			}
-			addClippedDataPoints(terrainDataPoints, newDataPoints, lastTopY, bottomY);
+			addDataPointsBetweenMinMaxHeight(terrainDataPoints, newDataPoints, lastTopY, bottomY);
 			
 			// It gets darker underwater,
 			// but it can't reach 0 since the renderer treats non-solid/liquid blocks (IE waterlogged coral fans)
@@ -697,7 +578,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			i = endIndex;
 		}
 		
-		addClippedDataPoints(terrainDataPoints, newDataPoints, lastTopY, Integer.MAX_VALUE);
+		addDataPointsBetweenMinMaxHeight(terrainDataPoints, newDataPoints, lastTopY, Integer.MAX_VALUE);
 		return newDataPoints;
 	}
 	
@@ -739,7 +620,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	}
 	
 	/** adds the part of each input datapoint that's between the given heights */
-	private static void addClippedDataPoints(
+	private static void addDataPointsBetweenMinMaxHeight(
 		ArrayList<DhApiTerrainDataPoint> inputDataPoints, ArrayList<DhApiTerrainDataPoint> outputDataPoints, 
 		int minY, int maxY)
 	{
@@ -898,6 +779,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		}
 	}
 	
+	//endregion generator helpers
 	//endregion
 	
 	
@@ -907,12 +789,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	//=====================//
 	//region
 	
-	/** 
-	 * Trees should only be placed on ground found by MC's surface rules,
-	 * the chunk gen fallback is too slow and inaccurate.
-	 * 
-	 * @return null if this world isn't using MC's surface rules
-	 */
+	/** @return null if this world isn't using MC's surface rules */
 	@Nullable
 	private DhRoughSurfaceBlockFinder.Request tryCreateSurfaceBlockRequest()
 	{
@@ -933,13 +810,13 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		int minIndex = Math.max(index - 1, 0);
 		int maxIndex = Math.min(index + 1, width - 1);
 		
+		// TODO refactor
 		long minHeight = alongX ? heightmap.getLong(minIndex + width * z) : heightmap.getLong(x + width * minIndex);
 		long maxHeight = alongX ? heightmap.getLong(maxIndex + width * z) : heightmap.getLong(x + width * maxIndex);
 		
 		double blockDistance = (maxIndex - minIndex) * (double) BitShiftUtil.powerOfTwo(detailLevel);
 		return (int) Math.round((maxHeight - minHeight) * 2 / blockDistance);
 	}
-	
 	
 	//endregion
 	
@@ -950,10 +827,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	//=============//
 	//region
 	
-	/** 
-	 * The returned object may contain caches that aren't thread safe,
-	 * so it should only be used by the thread that created it.
-	 */
 	private static IBiomeGetter createBiomeGetter(GenParams genParams)
 	{
 		#if MC_VER <= MC_26_2_0
@@ -1079,6 +952,196 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 	
 	
 	
+	//====================//
+	// feature/tree logic //
+	//====================//
+	//region feature/tree logic
+	
+	/** @return null if {@link DhRoughFeatureGenerator#getCanopy} should be used instead */
+	@Nullable
+	private Dh2DPosObjectMap<DhRoughBlockColumn> generateFeatures(
+		int chunkPosMinX, int chunkPosMinZ, int width, byte detailLevel,
+		LongArrayList heightmap, IBiomeGetter biomeGetter, List<DhRoughStructure> structures)
+	{
+		if (detailLevel > MAX_REAL_FEATURE_DETAIL_LEVEL)
+		{
+			// detail level too low, use a canopy for speed
+			return null;
+		}
+		
+		DhRoughFeatureGenerator featureGenerator = this.genParams.treeGenerator;
+		DhRoughSurfaceBlockFinder.Request surfaceFinderRequest = this.tryCreateSurfaceBlockRequest();
+		if (featureGenerator == null
+			|| surfaceFinderRequest == null)
+		{
+			// generation can't be done, use a canopy as a fallback
+			return null;
+		}
+		
+		
+		
+		int minBlockX = chunkPosMinX * LodUtil.CHUNK_WIDTH;
+		int minBlockZ = chunkPosMinZ * LodUtil.CHUNK_WIDTH;
+		int blocksPerColumn = BitShiftUtil.powerOfTwo(detailLevel);
+		int blockWidth = width * blocksPerColumn;
+		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
+		int seaLevel = this.genParams.chunkGenerator.getSeaLevel();
+		
+		// the heightmap doesn't include trees just outside this LOD
+		DhRoughHeightMap outsideHeightGrid = new DhRoughHeightMap(this.genParams.heightFinder::findYAboveSurface, levelMinHeight);
+		DhRoughWorldGenLevel.IHeightGetter heightGetter = 
+			(blockX, blockZ) ->
+			{
+				int relativeX = blockX - minBlockX;
+				int relativeZ = blockZ - minBlockZ;
+				int height;
+				if (relativeX >= 0 && relativeX < blockWidth
+					&& relativeZ >= 0 && relativeZ < blockWidth)
+				{
+					int heightmapIndex = (relativeX / blocksPerColumn) + width * (relativeZ / blocksPerColumn);
+					height = (int) heightmap.getLong(heightmapIndex) + levelMinHeight;
+				}
+				else
+				{
+					height = outsideHeightGrid.getYAboveSurface(blockX, blockZ);
+				}
+				
+				return getStructureAdjustedYAboveSurface(structures, blockX, blockZ, height);
+			};
+		
+		DhRoughWorldGenLevel roughWorldGenLevel = new DhRoughWorldGenLevel(
+			this.genParams.serverLevel, seaLevel, heightGetter,
+			new WorldgenRandom(new XoroshiroRandomSource(0L))
+		);
+		
+		roughWorldGenLevel.setTreeSettings(
+			biomeGetter::getNoiseBiome,
+			// surface block getter
+			(blockX, blockZ, yAboveSurface) ->
+			{
+				if (hasStructureBlocks(structures, blockX, blockZ))
+				{
+					// don't grow trees inside buildings
+					return Blocks.STONE.defaultBlockState();
+				}
+				
+				int gradientX = roughWorldGenLevel.getYAboveSurface(blockX + 1, blockZ) - roughWorldGenLevel.getYAboveSurface(blockX - 1, blockZ);
+				int gradientZ = roughWorldGenLevel.getYAboveSurface(blockX, blockZ + 1) - roughWorldGenLevel.getYAboveSurface(blockX, blockZ - 1);
+				
+				surfaceFinderRequest.calculateSurfaceBlock(
+					getBiomeAtBlockPos(biomeGetter, blockX, yAboveSurface, blockZ),
+					blockX, blockZ, yAboveSurface,
+					(yAboveSurface < seaLevel) ? seaLevel : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT,
+					gradientX, gradientZ
+				);
+				return surfaceFinderRequest.blockState;
+			});
+		
+		int widthInChunks = blockWidth / LodUtil.CHUNK_WIDTH;
+		boolean includeGroundCover = (detailLevel <= MAX_GROUND_COVER_DETAIL_LEVEL);
+		featureGenerator.generateFeatures(roughWorldGenLevel,
+			chunkPosMinX - 1, chunkPosMinZ - 1,
+			chunkPosMinX + widthInChunks, chunkPosMinZ + widthInChunks,
+			includeGroundCover
+		);
+		return DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(roughWorldGenLevel);
+	}
+	/** @param yAboveSurface the block position directly above the surface */
+	private static int getStructureAdjustedYAboveSurface(List<DhRoughStructure> structures, int blockX, int blockZ, int yAboveSurface)
+	{
+		for (int i = 0; i < structures.size(); i++)
+		{
+			yAboveSurface = structures.get(i).getAdjustedYAboveSurface(blockX, blockZ, yAboveSurface);
+		}
+		return yAboveSurface;
+	}
+	
+	
+	/** @param underwater if true the underwater canopy (IE coral) will be used instead of trees */
+	@Nullable
+	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ, boolean underwater)
+	{
+		DhRoughFeatureGenerator treeGenerator = this.genParams.treeGenerator;
+		if (treeGenerator == null)
+		{
+			return null;
+		}
+		
+		DhRoughFeatureGenerator.IGroundBlockGetter groundBlockGetter = (biome, groundX, groundZ, yAboveSurface) ->
+		{
+			// only called once per biome, so creating a new request each time isn't an issue
+			DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
+			if (blockFinderRequest == null)
+			{
+				return underwater ? Blocks.SAND.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
+			}
+			
+			// the underwater canopy's ground is below sea level, so surface rules should use the ocean floor's blocks
+			int yAboveWater = underwater ? this.genParams.chunkGenerator.getSeaLevel() : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT;
+			blockFinderRequest.calculateSurfaceBlock(biome, groundX, groundZ, yAboveSurface, yAboveWater, 0, 0);
+			return blockFinderRequest.blockState;
+		};
+		
+		DhRoughFeatureGenerator.DhTreeCanopy canopy = underwater
+			? treeGenerator.getUnderwaterCanopy(biomeHolder, groundBlockGetter)
+			: treeGenerator.getCanopy(biomeHolder, groundBlockGetter);
+		return (canopy != null) ? canopy.getBlockColumn(blockX, blockZ) : null;
+	}
+	
+	
+	// helper methods //
+	//region helper methods
+	
+	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
+	{
+		for (int i = 0; i < structures.size(); i++)
+		{
+			if (structures.get(i).getBlockColumn(blockX, blockZ) != null)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	
+	
+	
+	private static boolean canSupportCanopy(@Nullable BlockState surfaceBlock)
+	{
+		if (surfaceBlock == null)
+		{
+			return false;
+		}
+		
+		boolean supportsVegetation;
+		{
+			#if MC_VER <= MC_1_21_11
+			// closest match to the newer "supports vegetation" tag
+			supportsVegetation = surfaceBlock.is(BlockTags.DIRT)
+			#else
+			supportsVegetation = surfaceBlock.is(BlockTags.SUPPORTS_VEGETATION);
+			#endif
+		}
+		
+		return supportsVegetation
+			|| surfaceBlock.is(Blocks.SNOW_BLOCK) // snowy mountains
+			|| surfaceBlock.is(Blocks.POWDER_SNOW)
+			|| surfaceBlock.is(Blocks.END_STONE); // chorus plants
+	}
+	
+	/** solid ocean floors, coral won't generate on blocks like magma */
+	private static boolean canSupportUnderwaterCanopy(@Nullable BlockState surfaceBlock)
+	{
+		return surfaceBlock != null
+			&& surfaceBlock.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)
+			&& !surfaceBlock.is(Blocks.MAGMA_BLOCK);
+	}
+	
+	//endregion helper methods
+	//endregion feature/tree logic
+	
+	
+	
 	//================//
 	// base overrides //
 	//================//
@@ -1127,6 +1190,10 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		public int superFlatHeight = Integer.MIN_VALUE;
 		
 		
+		//=============//
+		// constructor //
+		//=============//
+		//region
 		
 		public GenParams(DhChunkGenerator dhChunkGenerator, IServerLevelWrapper serverLevelWrapper)
 		{
@@ -1201,6 +1268,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			//endregion
 			
 		}
+		
+		//endregion
+		
 		
 		public void createThreadLocals() { this.heightFinder.createThreadLocal(); }
 		public void removeThreadLocals() { this.heightFinder.removeThreadLocal(); }
