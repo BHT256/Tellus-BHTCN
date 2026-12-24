@@ -174,12 +174,7 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	private static final String ICE_RESOURCE_LOCATION_STRING = "minecraft:ice";
 	private static BlockStateWrapper iceBlock = null;
 	
-	#if MC_VER <= MC_1_12_2
 	private static final String SNOW_RESOURCE_LOCATION_STRING = "minecraft:snow";
-	#else
-	// "minecraft:snow" is the snow layer
-	private static final String SNOW_RESOURCE_LOCATION_STRING = "minecraft:snow_block";
-	#endif
 	private static BlockStateWrapper snowBlock = null;
 	
 	//endregion

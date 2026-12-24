@@ -13,6 +13,7 @@ public class DhRoughSurfaceGenerator { }
 
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
+import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
 import com.seibel.distanthorizons.api.objects.data.DhApiTerrainDataPoint;
 import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
 import com.seibel.distanthorizons.common.wrappers.block.BiomeWrapper;
@@ -65,6 +66,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 public class DhRoughSurfaceGenerator implements IRoughGenerator
 {
@@ -377,7 +379,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					if (isFrozen)
 					{
-						this.addSnowToTopBlock(apiDataPoints);
+						apiDataPoints = this.addSnowToTopBlock(apiDataPoints);
 					}
 					
 					pooledFullDataSource.setApiDataPointColumn(x, z, generationStep, apiDataPoints);
@@ -412,14 +414,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			if (surfaceSkyLight < LodUtil.MIN_MC_LIGHT)
 			{
 				surfaceSkyLight = LodUtil.MIN_MC_LIGHT;
-			}
-		}
-		else
-		{
-			// uncovered surface blocks use snow in cold areas
-			if (isFrozen)
-			{
-				surfaceBlock = this.snowBlock;
 			}
 		}
 		
@@ -701,8 +695,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		return newDataPoints;
 	}
 	
-	/** covers leaves, roofs, etc. the ground is handled separately */
-	private void addSnowToTopBlock(ArrayList<DhApiTerrainDataPoint> dataPoints)
+	/** covers the ground, leaves, roofs, etc. */
+	private ArrayList<DhApiTerrainDataPoint> addSnowToTopBlock(ArrayList<DhApiTerrainDataPoint> dataPoints)
 	{
 		for (int i = dataPoints.size() - 1; i >= 0; i--)
 		{
@@ -721,21 +715,32 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			
 			if (blockState.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
 				&& !cannotSupportSnow
-				&& dataPoint.blockStateWrapper != this.snowBlock)
+				&& dataPoint.topYBlockPos < this.genParams.relativeMaxHeight)
 			{
-				int snowBottomY = dataPoint.topYBlockPos - 1;
-				dataPoints.set(i, DhApiTerrainDataPoint.create(
-					dataPoint.detailLevel, this.snowBlock.getLightEmission(), dataPoint.skyLightLevel, snowBottomY, dataPoint.topYBlockPos,
-					this.snowBlock, dataPoint.biomeWrapper));
-				if (dataPoint.bottomYBlockPos < snowBottomY)
+				// grass has a snowy version
+				IDhApiBlockStateWrapper topBlock = dataPoint.blockStateWrapper;
+				if (blockState.hasProperty(BlockStateProperties.SNOWY))
 				{
-					dataPoints.add(i, DhApiTerrainDataPoint.create(
-						dataPoint.detailLevel, dataPoint.blockLightLevel, dataPoint.skyLightLevel, dataPoint.bottomYBlockPos, snowBottomY,
-						dataPoint.blockStateWrapper, dataPoint.biomeWrapper));
+					topBlock = BlockStateWrapper.fromBlockState(blockState.setValue(BlockStateProperties.SNOWY, true), this.serverLevelWrapper);
 				}
+
+				int snowBottomY = dataPoint.topYBlockPos;
+				int snowTopY = snowBottomY + 1;
+
+				ArrayList<DhApiTerrainDataPoint> newDataPoints = new ArrayList<>();
+				addClippedDataPoints(dataPoints, newDataPoints, 0, dataPoint.bottomYBlockPos);
+				newDataPoints.add(DhApiTerrainDataPoint.create(
+					dataPoint.detailLevel, dataPoint.blockLightLevel, dataPoint.skyLightLevel, dataPoint.bottomYBlockPos, snowBottomY,
+					topBlock, dataPoint.biomeWrapper));
+				newDataPoints.add(DhApiTerrainDataPoint.create(
+					dataPoint.detailLevel, this.snowBlock.getLightEmission(), LodUtil.MAX_MC_LIGHT, snowBottomY, snowTopY,
+					this.snowBlock, dataPoint.biomeWrapper));
+				addClippedDataPoints(dataPoints, newDataPoints, snowTopY, Integer.MAX_VALUE);
+				return newDataPoints;
 			}
-			return;
+			return dataPoints;
 		}
+		return dataPoints;
 	}
 	
 	/** adds the part of each input datapoint that's between the given heights */
