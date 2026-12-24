@@ -13,6 +13,7 @@ public class DhRoughSurfaceGenerator { }
 
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
+import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
 import com.seibel.distanthorizons.api.objects.data.DhApiTerrainDataPoint;
 import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
 import com.seibel.distanthorizons.common.wrappers.block.BiomeWrapper;
@@ -65,6 +66,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 public class DhRoughSurfaceGenerator implements IRoughGenerator
 {
@@ -345,8 +347,6 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 					
 					// trees and structures
 					{
-						//int k = ""; // TODO
-						
 						if (treeBlockColumnByBlockPos != null)
 						{
 							DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
