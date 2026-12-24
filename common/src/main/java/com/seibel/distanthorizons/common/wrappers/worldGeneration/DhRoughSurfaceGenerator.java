@@ -60,6 +60,7 @@ import java.util.function.Consumer;
 
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.roughSurface.chunkGen.DhRoughWorldGenLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
@@ -331,7 +332,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn treeColumn = treeBlockColumnByBlockPos.get(blockX, blockZ);
 						if (treeColumn != null)
 						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, relativeYAboveWater, biomeWrapper);
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, 0, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
 						}
 					}
 					else if (surfaceBlockRequest.usedSurfaceRules
@@ -339,12 +340,29 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						&& !hasStructureBlocks(structures, blockX, blockZ)
 						&& (relativeYAboveWater == NO_WATER_HEIGHT || relativeYAboveWater - relativeYAboveSurface <= MAX_CANOPY_WATER_DEPTH))
 					{
-						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ);
+						DhRoughBlockColumn treeColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ false);
 						if (treeColumn != null)
 						{
 							// the canopy was generated on flat ground, move it to this column's height
 							int heightOffset = (relativeYAboveSurface + levelMinHeight) - treeColumn.yAboveSurface;
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, relativeYAboveWater, biomeWrapper);
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, treeColumn, heightOffset, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
+						}
+					}
+					else if (surfaceBlockRequest.usedSurfaceRules
+						&& relativeYAboveWater != NO_WATER_HEIGHT
+						&& relativeYAboveWater - relativeYAboveSurface > MAX_CANOPY_WATER_DEPTH
+						&& canSupportUnderwaterCanopy(surfaceBlockRequest.blockState)
+						&& !hasStructureBlocks(structures, blockX, blockZ))
+					{
+						// underwater features, IE coral
+						DhRoughBlockColumn coralColumn = this.getCanopyBlockColumn(biomeHolder, blockX, blockZ, /*underwater*/ true);
+						if (coralColumn != null)
+						{
+							// the canopy was generated on flat ground, move it to this column's height...
+							int heightOffset = (relativeYAboveSurface + levelMinHeight) - coralColumn.yAboveSurface;
+							// ...and cut off anything that would reach the top water block, since coral is only placed in water
+							int maxRelativeY = relativeYAboveWater - 1;
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, coralColumn, heightOffset, relativeYAboveWater, biomeWrapper, maxRelativeY);
 						}
 					}
 					
@@ -353,7 +371,7 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 						DhRoughBlockColumn structureColumn = structures.get(i).getBlockColumn(blockX, blockZ);
 						if (structureColumn != null)
 						{
-							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper);
+							apiDataPoints = this.addBlocksToDataPoints(apiDataPoints, structureColumn, 0, relativeYAboveWater, biomeWrapper, this.genParams.relativeMaxHeight);
 						}
 					}
 					
@@ -547,8 +565,9 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 		return DhRoughBlockColumn.createColumnByBlockPosFromPlacedBlocks(level);
 	}
 	
+	/** @param underwater if true the underwater canopy (IE coral) will be used instead of trees */
 	@Nullable
-	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ)
+	private DhRoughBlockColumn getCanopyBlockColumn(Holder<Biome> biomeHolder, int blockX, int blockZ, boolean underwater)
 	{
 		DhRoughTreeGenerator treeGenerator = this.genParams.treeGenerator;
 		if (treeGenerator == null)
@@ -556,19 +575,24 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			return null;
 		}
 		
-		DhRoughTreeGenerator.DhTreeCanopy canopy = treeGenerator.getCanopy(biomeHolder, 
-			(biome, groundX, groundZ, yAboveSurface) ->
+		DhRoughTreeGenerator.IGroundBlockGetter groundBlockGetter = (biome, groundX, groundZ, yAboveSurface) ->
+		{
+			// only called once per biome, so creating a new request each time isn't an issue
+			DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
+			if (blockFinderRequest == null)
 			{
-				// only called once per biome, so creating a new request each time isn't an issue
-				DhRoughSurfaceBlockFinder.Request blockFinderRequest = this.tryCreateSurfaceBlockRequest();
-				if (blockFinderRequest == null)
-				{
-					return Blocks.GRASS_BLOCK.defaultBlockState();
-				}
-				blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, yAboveSurface, DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT, 0, 0);
-				return blockFinderRequest.blockState;
+				return underwater ? Blocks.SAND.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
 			}
-		);
+			
+			// the underwater canopy's ground is below sea level, so surface rules should use the ocean floor's blocks
+			int yAboveWater = underwater ? this.genParams.chunkGenerator.getSeaLevel() : DhRoughSurfaceBlockFinder.NO_WATER_HEIGHT;
+			blockFinderRequest.findSurfaceBlock(biome, groundX, groundZ, yAboveSurface, yAboveWater, 0, 0);
+			return blockFinderRequest.blockState;
+		};
+		
+		DhRoughTreeGenerator.DhTreeCanopy canopy = underwater
+			? treeGenerator.getUnderwaterCanopy(biomeHolder, groundBlockGetter)
+			: treeGenerator.getCanopy(biomeHolder, groundBlockGetter);
 		return (canopy != null) ? canopy.getBlockColumn(blockX, blockZ) : null;
 	}
 	private static boolean hasStructureBlocks(List<DhRoughStructure> structures, int blockX, int blockZ)
@@ -608,17 +632,25 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			|| surfaceBlock.is(Blocks.POWDER_SNOW)
 			|| surfaceBlock.is(Blocks.END_STONE); // chorus plants
 	}
+	/** solid ocean floors, coral won't generate on blocks like magma */
+	private static boolean canSupportUnderwaterCanopy(@Nullable BlockState surfaceBlock)
+	{
+		return surfaceBlock != null
+			&& surfaceBlock.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)
+			&& !surfaceBlock.is(Blocks.MAGMA_BLOCK);
+	}
 	
 	/** 
 	 * Replaces part of the given column with a tree or structure's blocks.
 	 * 
 	 * @param heightOffset added to each block's height
 	 * @param terrainDataPoints must be sorted bottom to top without any gaps
+	 * @param maxRelativeY level relative, blocks at or above this height are cut off
 	 * @return a new list, sorted bottom to top without any gaps
 	 */
 	private ArrayList<DhApiTerrainDataPoint> addBlocksToDataPoints(
 		ArrayList<DhApiTerrainDataPoint> terrainDataPoints, DhRoughBlockColumn blockColumn, int heightOffset,
-		int relativeYAboveWater, IBiomeWrapper biomeWrapper)
+		int relativeYAboveWater, IBiomeWrapper biomeWrapper, int maxRelativeY)
 	{
 		int levelMinHeight = this.serverLevelWrapper.getMinHeight();
 		int[] blockHeights = blockColumn.blockHeights;
@@ -638,8 +670,8 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 			
 			// clamped since moved blocks could go outside the level
-			int bottomY = MathUtil.clamp(lastTopY, blockHeights[i] + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
-			int topY = MathUtil.clamp(lastTopY, blockHeights[endIndex - 1] + 1 + heightOffset - levelMinHeight, this.genParams.relativeMaxHeight);
+			int bottomY = MathUtil.clamp(lastTopY, blockHeights[i] + heightOffset - levelMinHeight, maxRelativeY);
+			int topY = MathUtil.clamp(lastTopY, blockHeights[endIndex - 1] + 1 + heightOffset - levelMinHeight, maxRelativeY);
 			if (bottomY == topY)
 			{
 				i = endIndex;
@@ -647,12 +679,14 @@ public class DhRoughSurfaceGenerator implements IRoughGenerator
 			}
 			addClippedDataPoints(terrainDataPoints, newDataPoints, lastTopY, bottomY);
 			
-			// it gets darker underwater
+			// It gets darker underwater,
+			// but it can't reach 0 since the renderer treats non-solid/liquid blocks (IE waterlogged coral fans)
+			// without sky light as caves and removes them, leaving bubbles in the surrounding water.
 			int skyLight = LodUtil.MAX_MC_LIGHT;
 			if (relativeYAboveWater != NO_WATER_HEIGHT
 				&& topY < relativeYAboveWater)
 			{
-				skyLight = Math.max(LodUtil.MIN_MC_LIGHT, LodUtil.MAX_MC_LIGHT - (relativeYAboveWater - topY));
+				skyLight = Math.max(LodUtil.MIN_MC_LIGHT /*+ 1*/, LodUtil.MAX_MC_LIGHT - (relativeYAboveWater - topY));
 			}
 			
 			blockStateWrapper = BlockStateWrapper.fromBlockState(blockColumn.blockStates[i], this.serverLevelWrapper, blockStateWrapper);

@@ -28,6 +28,7 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.feature.AbstractHugeMushroomFeature;
+import net.minecraft.world.level.levelgen.feature.BlockColumnFeature;
 import net.minecraft.world.level.levelgen.feature.ChorusPlantFeature;
 import net.minecraft.world.level.levelgen.feature.CoralTreeFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -46,13 +47,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 #if MC_VER <= MC_1_21_11
 import net.minecraft.world.level.levelgen.feature.RandomPatchFeature;
 #endif
 
 #if MC_VER <= MC_26_2_0
+import net.minecraft.world.level.levelgen.feature.CoralFeature;
+import net.minecraft.world.level.levelgen.feature.KelpFeature;
 import net.minecraft.world.level.levelgen.feature.SeagrassFeature;
+#else
+import net.minecraft.world.level.levelgen.feature.CoralClawFeature;
 #endif
 
 #if MC_VER > MC_26_1_2
@@ -73,6 +80,7 @@ import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
  *      Can also generate ground cover (IE grass, flowers, and seagrass). <br>
  * - {@link DhRoughTreeGenerator#getCanopy}: re-uses a small area of trees for the whole biome,
  *      which has the correct type and number of trees, but not in the correct position.
+ *      {@link DhRoughTreeGenerator#getUnderwaterCanopy} does the same for underwater features (IE coral).
  */
 public final class DhRoughTreeGenerator
 {
@@ -101,6 +109,12 @@ public final class DhRoughTreeGenerator
 	private static final int CANOPY_HEIGHT_ABOVE_SEA_LEVEL = 37;
 	/** room above the canopy's ground so tall trees (IE giant spruces or huge fungi) aren't cut off by the level's max height */
 	private static final int CANOPY_MAX_TREE_HEIGHT = 64;
+	/**
+	 * How far below sea level the underwater canopy's flat ground is. <br>
+	 * Vanilla coral reefs are at most about 8 blocks tall, so this leaves room for them to grow
+	 * without being cut off by the water's surface.
+	 */
+	private static final int UNDERWATER_CANOPY_DEPTH_BELOW_SEA_LEVEL = 16;
 	
 	private static final Set<PlacedFeature> FEATURE_ERROR_LOGGED_SET = ConcurrentHashMap.newKeySet();
 	
@@ -113,10 +127,19 @@ public final class DhRoughTreeGenerator
 	private final Set<PlacedFeature> treeFeatureSet = new HashSet<>();
 	/** small plants that sit on the ground, IE grass, flowers, and seagrass */
 	private final Set<PlacedFeature> groundCoverFeatureSet = new HashSet<>();
+	/**
+	 * Coral reefs, these are solid and large enough to be seen at lower detail levels
+	 * so they're generated alongside trees.
+	 */
+	private final Set<PlacedFeature> coralFeatureSet = new HashSet<>();
 	
 	private final ConcurrentHashMap<Holder<Biome>, DhTreeCanopy> treeCanopyByBiome = new ConcurrentHashMap<>();
 	/** the Y level the canopy will be generated at */
-	private final int canopyYAboveSurface;
+	private final int treeCanopyGenHeight;
+	
+	private final ConcurrentHashMap<Holder<Biome>, DhTreeCanopy> underwaterCanopyByBiome = new ConcurrentHashMap<>();
+	/** the Y level the underwater canopy will be generated at */
+	private final int underwaterCanopyGenHeight;
 	
 	
 	
@@ -133,7 +156,10 @@ public final class DhRoughTreeGenerator
 	{
 		this.serverLevel = serverLevel;
 		this.chunkGenerator = chunkGenerator;
-		this.canopyYAboveSurface = getCanopyYAboveSurface(chunkGenerator.getSeaLevel(), levelMinY, levelHeight);
+		
+		this.treeCanopyGenHeight = getTreeCanopyGenHeight(chunkGenerator.getSeaLevel(), levelMinY, levelHeight);
+		// at least 1 block above the min height so there can be a ground block
+		this.underwaterCanopyGenHeight = Math.max(chunkGenerator.getSeaLevel() - UNDERWATER_CANOPY_DEPTH_BELOW_SEA_LEVEL, levelMinY + 1);
 		
 		// this must match ChunkGenerator's constructor, otherwise trees will be in different positions
 		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
@@ -156,6 +182,10 @@ public final class DhRoughTreeGenerator
 				{
 					this.treeFeatureSet.add(placedFeature);
 				}
+				else if (getFeatureTypes(placedFeature).anyMatch(DhRoughTreeGenerator::featureIsCoral))
+				{
+					this.coralFeatureSet.add(placedFeature);
+				}
 				else if (featureIsOnlyGroundCover(placedFeature))
 				{
 					this.groundCoverFeatureSet.add(placedFeature);
@@ -163,7 +193,7 @@ public final class DhRoughTreeGenerator
 			}
 		}
 	}
-	private static int getCanopyYAboveSurface(int seaLevel, int levelMinY, int levelHeight)
+	private static int getTreeCanopyGenHeight(int seaLevel, int levelMinY, int levelHeight)
 	{
 		// Above sea level so the ground isn't underwater...
 		int yAboveSurface = seaLevel + CANOPY_HEIGHT_ABOVE_SEA_LEVEL;
@@ -174,16 +204,19 @@ public final class DhRoughTreeGenerator
 		
 		return yAboveSurface;
 	}
-	private static boolean featureContainsTree(PlacedFeature placedFeature)
+	/** @return every feature MC may run when placing the given feature, including nested ones */
+	private static Stream<Feature> getFeatureTypes(PlacedFeature placedFeature)
 	{
 		#if MC_VER <= MC_1_21_11
-		return placedFeature.getFeatures().anyMatch((configuredFeature) -> featureIsTree(configuredFeature.feature()));
+		return placedFeature.getFeatures().map((configuredFeature) -> configuredFeature.feature());
 		#elif MC_VER <= MC_26_2_0
-		return placedFeature.getFeatures().anyMatch((configuredFeature) -> featureIsTree(configuredFeature.value().feature()));
+		return placedFeature.getFeatures().map((configuredFeature) -> configuredFeature.value().feature());
 		#else
-		return placedFeature.getFeatures().anyMatch((feature) -> featureIsTree(feature.value()));
+		return placedFeature.getFeatures().map((feature) -> feature.value());
 		#endif
 	}
+	private static boolean featureContainsTree(PlacedFeature placedFeature)
+	{ return getFeatureTypes(placedFeature).anyMatch(DhRoughTreeGenerator::featureIsTree); }
 	/** also includes tree sized objects */
 	private static boolean featureIsTree(Feature feature)
 	{
@@ -197,7 +230,7 @@ public final class DhRoughTreeGenerator
 			return true;
 		}
 		
-		// coral trees can't be handled here since they're underwater
+		// coral trees are handled separately since they're underwater, see featureIsCoral()
 		if (feature instanceof CoralTreeFeature)
 		{
 			return false;
@@ -210,22 +243,16 @@ public final class DhRoughTreeGenerator
 	}
 	/** every feature MC runs for this placed feature must be ground cover, otherwise it may place something larger */
 	private static boolean featureIsOnlyGroundCover(PlacedFeature placedFeature)
-	{
-		#if MC_VER <= MC_1_21_11
-		return placedFeature.getFeatures().allMatch((configuredFeature) -> featureIsGroundCover(configuredFeature.feature()));
-		#elif MC_VER <= MC_26_2_0
-		return placedFeature.getFeatures().allMatch((configuredFeature) -> featureIsGroundCover(configuredFeature.value().feature()));
-		#else
-		return placedFeature.getFeatures().allMatch((feature) -> featureIsGroundCover(feature.value()));
-		#endif
-	}
+	{ return getFeatureTypes(placedFeature).allMatch(DhRoughTreeGenerator::featureIsGroundCover); }
 	/**
-	 * Ground cover is placed with single blocks (IE grass, flowers, and berry bushes),
+	 * Ground cover is placed with single blocks (IE grass, flowers, and berry bushes)
+	 * or single block wide columns (IE kelp, sugar cane, and cactus),
 	 * selectors and patches are included since they only choose where/which blocks are placed.
 	 */
 	private static boolean featureIsGroundCover(Feature feature)
 	{
 		if (feature instanceof SimpleBlockFeature
+			|| feature instanceof BlockColumnFeature
 			|| feature instanceof RandomSelectorFeature
 			|| feature instanceof SimpleRandomSelectorFeature)
 		{
@@ -233,17 +260,31 @@ public final class DhRoughTreeGenerator
 		}
 		
 		// MC 26.1 replaced random patches with placement modifiers
-		// and MC 26.3 replaced seagrass with simple blocks
+		// and MC 26.3 replaced seagrass and kelp with simple blocks and block columns
 		#if MC_VER <= MC_1_21_11
 		return feature instanceof RandomPatchFeature
-			|| feature instanceof SeagrassFeature;
+			|| feature instanceof SeagrassFeature
+			|| feature instanceof KelpFeature;
 		#elif MC_VER <= MC_26_1_2
-		return feature instanceof SeagrassFeature;
+		return feature instanceof SeagrassFeature
+			|| feature instanceof KelpFeature;
 		#elif MC_VER <= MC_26_2_0
 		return feature instanceof SeagrassFeature
+			|| feature instanceof KelpFeature
 			|| feature instanceof WeightedRandomSelectorFeature;
 		#else
 		return feature instanceof WeightedRandomSelectorFeature;
+		#endif
+	}
+	private static boolean featureIsCoral(Feature feature)
+	{
+		// MC 26.3 removed the shared coral parent class and replaced coral mushrooms with cuboids,
+		// the cuboids don't need to be checked since they're in the same placed feature as the coral trees and claws
+		#if MC_VER <= MC_26_2_0
+		return feature instanceof CoralFeature;
+		#else
+		return feature instanceof CoralTreeFeature
+			|| feature instanceof CoralClawFeature;
 		#endif
 	}
 	
@@ -270,6 +311,25 @@ public final class DhRoughTreeGenerator
 		int maxChunkX, int maxChunkZ,
 		boolean includeGroundCover)
 	{
+		this.generateFeatures(level,
+			minChunkX, minChunkZ,
+			maxChunkX, maxChunkZ,
+			(feature) ->
+			{
+				return this.treeFeatureSet.contains(feature)
+					|| this.coralFeatureSet.contains(feature)
+					|| (includeGroundCover && this.groundCoverFeatureSet.contains(feature));
+			}
+		);
+	}
+	/** @param featureFilter returns true for features that should be placed */
+	private void generateFeatures(
+		DhRoughWorldGenLevel level,
+		// positions are inclusive
+		int minChunkX, int minChunkZ,
+		int maxChunkX, int maxChunkZ,
+		Predicate<PlacedFeature> featureFilter)
+	{
 		WorldgenRandom worldGenRandom = new WorldgenRandom(new XoroshiroRandomSource(0L));
 		DhRoughFeaturePlacer featurePlacer = new DhRoughFeaturePlacer(level, this.chunkGenerator);
 		Set<Holder<Biome>> biomeSet = new HashSet<>();
@@ -293,15 +353,15 @@ public final class DhRoughTreeGenerator
 					}
 				}
 				
-				this.generateTreesInChunk(level, featurePlacer, worldGenRandom, biomeSet, minBlockX, minBlockZ, includeGroundCover);
+				this.generateFeaturesInChunk(level, featurePlacer, worldGenRandom, biomeSet, minBlockX, minBlockZ, featureFilter);
 			}
 		}
 	}
 	/** this is based on ChunkGenerator.applyBiomeDecoration() */
-	private void generateTreesInChunk(
+	private void generateFeaturesInChunk(
 		DhRoughWorldGenLevel level, DhRoughFeaturePlacer featurePlacer, WorldgenRandom random,
 		Set<Holder<Biome>> biomeSet, int minBlockX, int minBlockZ,
-		boolean includeGroundCover)
+		Predicate<PlacedFeature> featureFilter)
 	{
 		BlockPos origin = new BlockPos(minBlockX, level.getMinY(), minBlockZ);
 		long decorationSeed = random.setDecorationSeed(level.getSeed(), minBlockX, minBlockZ);
@@ -318,7 +378,7 @@ public final class DhRoughTreeGenerator
 			IntRBTreeSet featureIndexes = new IntRBTreeSet();
 			for (Holder<Biome> biome : biomeSet)
 			{
-				for (PlacedFeature feature : this.getFeatures(biome, stepOrdinal, includeGroundCover))
+				for (PlacedFeature feature : this.getFeatures(biome, stepOrdinal, featureFilter))
 				{
 					featureIndexes.add(stepFeatureData.indexMapping().applyAsInt(feature));
 				}
@@ -346,7 +406,7 @@ public final class DhRoughTreeGenerator
 			}
 		}
 	}
-	private List<PlacedFeature> getFeatures(Holder<Biome> biome, int stepOrdinal, boolean includeGroundCover)
+	private List<PlacedFeature> getFeatures(Holder<Biome> biome, int stepOrdinal, Predicate<PlacedFeature> featureFilter)
 	{
 		//noinspection deprecation // getBiomeGenerationSettings() is deprecated
 		List<HolderSet<PlacedFeature>> biomeFeatures = this.chunkGenerator.getBiomeGenerationSettings(biome).features();
@@ -358,8 +418,7 @@ public final class DhRoughTreeGenerator
 		ArrayList<PlacedFeature> featureList = new ArrayList<>();
 		for (Holder<PlacedFeature> feature : biomeFeatures.get(stepOrdinal))
 		{
-			if (this.treeFeatureSet.contains(feature.value())
-				|| (includeGroundCover && this.groundCoverFeatureSet.contains(feature.value())))
+			if (featureFilter.test(feature.value()))
 			{
 				featureList.add(feature.value());
 			}
@@ -386,18 +445,44 @@ public final class DhRoughTreeGenerator
 		DhTreeCanopy canopy = this.treeCanopyByBiome.get(biome);
 		if (canopy == null)
 		{
-			canopy = this.treeCanopyByBiome.computeIfAbsent(biome, (key) -> this.createCanopy(key, groundBlockGetter));
+			canopy = this.treeCanopyByBiome.computeIfAbsent(biome,
+				(key) -> this.createCanopy(key, groundBlockGetter, this.treeCanopyGenHeight, this.treeFeatureSet::contains));
 		}
 		return (canopy != DhTreeCanopy.EMPTY) ? canopy : null;
 	}
-	private DhTreeCanopy createCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
+	/**
+	 * Same as {@link #getCanopy} but for features that grow underwater, IE coral. <br>
+	 * The canopy's ground is {@link #UNDERWATER_CANOPY_DEPTH_BELOW_SEA_LEVEL} blocks below sea level,
+	 * so features may need to be clipped if the real water is shallower.
+	 *
+	 * @param groundBlockGetter returns the underwater surface block for a biome at a given position
+	 * @return null if the biome doesn't have any coral
+	 */
+	@Nullable
+	public DhRoughTreeGenerator.DhTreeCanopy getUnderwaterCanopy(Holder<Biome> biome, IGroundBlockGetter groundBlockGetter)
 	{
-		boolean hasTrees = false;
+		DhTreeCanopy canopy = this.underwaterCanopyByBiome.get(biome);
+		if (canopy == null)
+		{
+			canopy = this.underwaterCanopyByBiome.computeIfAbsent(biome,
+				(key) -> this.createCanopy(key, groundBlockGetter, this.underwaterCanopyGenHeight, this.coralFeatureSet::contains));
+		}
+		return (canopy != DhTreeCanopy.EMPTY) ? canopy : null;
+	}
+	/**
+	 * @param canopyGenHeight what height the canopy should be generated at
+	 * @param featureFilter returns true for features that should be placed
+	 */
+	private DhTreeCanopy createCanopy(
+		Holder<Biome> biome, IGroundBlockGetter groundBlockGetter,
+		int canopyGenHeight, Predicate<PlacedFeature> featureFilter)
+	{
+		boolean hasFeatures = false;
 		for (int stepOrdinal : TREE_WORLD_GEN_STEP_ORDINAL)
 		{
-			hasTrees |= !this.getFeatures(biome, stepOrdinal, /*includeGroundCover*/ false).isEmpty();
+			hasFeatures |= !this.getFeatures(biome, stepOrdinal, featureFilter).isEmpty();
 		}
-		if (!hasTrees)
+		if (!hasFeatures)
 		{
 			// returning an empty value makes the dictionary check easier than dealing with nulls
 			return DhTreeCanopy.EMPTY;
@@ -407,19 +492,18 @@ public final class DhRoughTreeGenerator
 		// flat terrain that only has this biome
 		DhRoughWorldGenLevel level = new DhRoughWorldGenLevel(
 			this.serverLevel, this.chunkGenerator.getSeaLevel(),
-			(blockX, blockZ) -> this.canopyYAboveSurface,
+			(blockX, blockZ) -> canopyGenHeight,
 			new WorldgenRandom(new XoroshiroRandomSource(0L)));
 		level.setTreeSettings(
 			(quartX, quartY, quartZ) -> biome,
 			(blockX, blockZ, yAboveSurface) -> groundBlockGetter.getGround(biome, blockX, blockZ, yAboveSurface));
 		
-		// generate trees for the whole canopy area
+		// generate features for the whole canopy area
 		int widthInChunks = DhTreeCanopy.WIDTH_IN_BLOCKS / LodUtil.CHUNK_WIDTH;
-		this.generateTrees(level, 
-			0, 0, 
+		this.generateFeatures(level,
+			0, 0,
 			widthInChunks - 1, widthInChunks - 1,
-			// the canopy is only used for LODs that don't render block models
-			/*includeGroundCover*/ false);
+			featureFilter);
 		
 		
 		// wrap trees that went over the edge
