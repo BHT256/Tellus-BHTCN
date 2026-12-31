@@ -1,0 +1,72 @@
+name: DH build
+
+on:
+  push:
+    branches: [dh-350, DH-Fork-Tellus]
+    tags: ['distant-horizons-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dh-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 25
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+
+      - name: Build Distant Horizons 1.21.1 (TellusCN)
+        run: |
+          ./gradlew build -PmcVer=1.21.1 \
+            -PinfoGitCommit="$GITHUB_SHA" \
+            -PinfoGitBranch="$GITHUB_REF_NAME" \
+            -PinfoBuildSource="GitHub Actions ($GITHUB_RUN_ID)" \
+            --stacktrace
+
+      - name: Collect jars
+        run: |
+          mkdir -p out
+          cp fabric/build/libs/*.jar neoforge/build/libs/*.jar build/forgix/*.jar out/ || true
+          rm -f out/*-all.jar out/*-dev.jar out/*-sources.jar out/*-javadoc.jar
+          ls -la out/
+
+      - name: Upload jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: DistantHorizons-TellusCN-1.21.1
+          path: out/*.jar
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/distant-horizons-')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DistantHorizons-TellusCN-1.21.1
+          path: out
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/DistantHorizons-Neoforge-*.jar --title "$GITHUB_REF_NAME" --notes "TellusCN fork of Distant Horizons 3.5.0 for Minecraft 1.21.1 (NeoForge)."
