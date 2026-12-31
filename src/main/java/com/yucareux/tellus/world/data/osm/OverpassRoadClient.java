@@ -1,6 +1,7 @@
 package com.yucareux.tellus.world.data.osm;
 
 import com.yucareux.tellus.Tellus;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.source.DownloadProgressReporter;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,6 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
@@ -17,9 +19,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class OverpassRoadClient {
    private static final String DEFAULT_ENDPOINT = "https://overpass-api.de/api/interpreter";
-   private static final String DEFAULT_ENDPOINTS = String.join(
-      ",", "https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.openstreetmap.ru/api/interpreter"
-   );
    private static final String USER_AGENT = "Tellus/1.0 (Minecraft Mod)";
    private static final int CONNECT_TIMEOUT_MS = intProperty("tellus.osm.overpass.connectTimeoutMs", 7000, 1, 120000);
    private static final int READ_TIMEOUT_MS = intProperty("tellus.osm.overpass.readTimeoutMs", 20000, 1, 180000);
@@ -37,18 +36,15 @@ public final class OverpassRoadClient {
    private final AtomicLong endpointCursor = new AtomicLong(0L);
 
    public OverpassRoadClient() {
-      String endpointsProperty = System.getProperty("tellus.osm.overpass.endpoints");
-      String singleEndpointProperty = System.getProperty("tellus.osm.overpass.endpoint");
-      String endpointConfig;
-      if (endpointsProperty != null && !endpointsProperty.isBlank()) {
-         endpointConfig = endpointsProperty;
-      } else if (singleEndpointProperty != null && !singleEndpointProperty.isBlank()) {
-         endpointConfig = singleEndpointProperty;
-      } else {
-         endpointConfig = DEFAULT_ENDPOINTS;
+      List<String> configured = EndpointConfig.configuredList("tellus.osm.overpass.endpoints");
+      if (configured.isEmpty()) {
+         configured = EndpointConfig.configuredList("tellus.osm.overpass.endpoint");
+      }
+      if (configured.isEmpty()) {
+         configured = EndpointConfig.resolveList(EndpointConfig.Endpoint.OVERPASS);
       }
 
-      this.endpoints = parseEndpoints(endpointConfig);
+      this.endpoints = parseEndpoints(configured);
       this.connectTimeoutMs = CONNECT_TIMEOUT_MS;
       this.readTimeoutMs = READ_TIMEOUT_MS;
    }
@@ -234,18 +230,18 @@ public final class OverpassRoadClient {
       }
    }
 
-   private static URI[] parseEndpoints(String config) {
-      String[] parts = Objects.requireNonNull(config, "overpassEndpointConfig").split(",");
-      ArrayList<URI> parsed = new ArrayList<>(parts.length);
+   private static URI[] parseEndpoints(List<String> configured) {
+      ArrayList<URI> parsed = new ArrayList<>(configured.size());
 
-      for (String part : parts) {
-         String trimmed = part == null ? "" : part.trim();
-         if (!trimmed.isEmpty()) {
-            try {
-               parsed.add(URI.create(trimmed));
-            } catch (IllegalArgumentException var9) {
-               Tellus.LOGGER.warn("Ignoring invalid Overpass endpoint '{}'", trimmed);
-            }
+      for (String endpoint : configured) {
+         if (endpoint == null || endpoint.isBlank()) {
+            continue;
+         }
+         String trimmed = endpoint.trim();
+         try {
+            parsed.add(URI.create(trimmed));
+         } catch (IllegalArgumentException var9) {
+            Tellus.LOGGER.warn("Ignoring invalid Overpass endpoint '{}'", trimmed);
          }
       }
 

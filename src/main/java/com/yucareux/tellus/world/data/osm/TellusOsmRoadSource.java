@@ -13,6 +13,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yucareux.tellus.Tellus;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.pmtiles.PmTilesSafety;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
 import com.yucareux.tellus.world.data.source.SourceInterrupts;
@@ -76,7 +77,7 @@ public final class TellusOsmRoadSource implements TellusCacheHandle {
    private volatile boolean initialized;
 
    public TellusOsmRoadSource() {
-      String pmTilesUrl = System.getProperty("tellus.overture.roads.pmtiles");
+      String pmTilesUrl = EndpointConfig.configuredValue("tellus.overture.roads.pmtiles");
       if (pmTilesUrl == null || pmTilesUrl.isBlank()) {
          pmTilesUrl = OvertureTileUrls.defaultThemeUrl(PM_TILES_THEME);
       }

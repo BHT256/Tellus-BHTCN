@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yucareux.tellus.Tellus;
 import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -26,9 +27,8 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public class NominatimGeocoder implements Geocoder {
-   private static final String BASE_URL = EndpointConfig.resolve("tellus.geocoding.endpoint", "https://nominatim.openstreetmap.org");
-   private static final String SEARCH_URL = BASE_URL + "/search?format=json&addressdetails=1&namedetails=1&dedupe=1&limit=%d&accept-language=%s&q=%s";
-   private static final String REVERSE_URL = BASE_URL + "/reverse?format=jsonv2&addressdetails=1&zoom=10&accept-language=%s&lat=%.6f&lon=%.6f";
+   private static final String SEARCH_PATH = "/search?format=json&addressdetails=1&namedetails=1&dedupe=1&limit=%d&accept-language=%s&q=%s";
+   private static final String REVERSE_PATH = "/reverse?format=jsonv2&addressdetails=1&zoom=10&accept-language=%s&lat=%.6f&lon=%.6f";
    private static final String DEFAULT_LANGUAGE = "en";
    private static final int GET_LIMIT = 8;
    private static final int CONNECT_TIMEOUT_MS = 5000;
@@ -85,8 +85,8 @@ public class NominatimGeocoder implements Geocoder {
       }
       String languagePreference = this.resolveLanguagePreference();
       String encodedLanguagePreference = URLEncoder.encode(languagePreference, StandardCharsets.UTF_8);
-      URI uri = URI.create(String.format(Locale.ROOT, REVERSE_URL, encodedLanguagePreference, latitude, longitude));
-      JsonElement result = this.query(uri, languagePreference);
+      String path = String.format(Locale.ROOT, REVERSE_PATH, encodedLanguagePreference, latitude, longitude);
+      JsonElement result = this.query(path, languagePreference);
       if (!result.isJsonObject()) {
          return null;
       }
@@ -134,15 +134,20 @@ public class NominatimGeocoder implements Geocoder {
    private JsonElement query(String place, int limit, String languagePreference) throws IOException {
       String encodedPlace = URLEncoder.encode(place, StandardCharsets.UTF_8);
       String encodedLanguagePreference = URLEncoder.encode(languagePreference, StandardCharsets.UTF_8);
-      URI uri = URI.create(String.format(SEARCH_URL, limit, encodedLanguagePreference, encodedPlace));
-      return this.query(uri, languagePreference);
+      String path = String.format(SEARCH_PATH, limit, encodedLanguagePreference, encodedPlace);
+      return this.query(path, languagePreference);
    }
 
-   private JsonElement query(URI uri, String languagePreference) throws IOException {
+   private JsonElement query(String path, String languagePreference) throws IOException {
+      EndpointConfig.Endpoint endpoint = EndpointConfig.Endpoint.GEOCODING;
+      String primary = EndpointConfig.resolve(endpoint);
+      String fallback = EndpointConfig.fallback(endpoint);
+      boolean usingFallback = fallback != null && EndpointFailover.isDegraded(endpoint);
       IOException lastError = null;
       int attempt = 0;
 
-      while (attempt <= TIMEOUT_RETRIES) {
+      while (true) {
+         URI uri = URI.create((usingFallback ? fallback : primary) + path);
          awaitRequestSlot();
          HttpURLConnection connection = (HttpURLConnection)uri.toURL().openConnection();
          try {
@@ -161,34 +166,44 @@ public class NominatimGeocoder implements Geocoder {
 
             try (InputStream input = connection.getInputStream()) {
                byte[] response = InputStreamSafety.readAllBytes(input, MAX_RESPONSE_BYTES, "Nominatim response");
+               JsonElement parsed;
                try {
-                  return JsonParser.parseString(new String(response, StandardCharsets.UTF_8));
+                  parsed = JsonParser.parseString(new String(response, StandardCharsets.UTF_8));
                } catch (RuntimeException error) {
                   throw new IOException("Nominatim returned malformed JSON", error);
                }
+               if (!usingFallback) {
+                  EndpointFailover.recordPrimarySuccess(endpoint);
+               }
+               return parsed;
             }
-         } catch (SocketTimeoutException var17) {
-            lastError = var17;
-            if (attempt >= TIMEOUT_RETRIES) {
-               throw var17;
-            }
-
-            try {
-               Thread.sleep(RETRY_BACKOFF_MS);
-            } catch (InterruptedException var12) {
-               Thread.currentThread().interrupt();
-               throw new IOException("Geocoder retry interrupted", var12);
-            }
-
-            attempt++;
-         } catch (IOException var18) {
-            throw var18;
+         } catch (IOException error) {
+            lastError = error;
          } finally {
             connection.disconnect();
          }
-      }
 
-      throw lastError != null ? lastError : new IOException("Geocoder query failed");
+         if (SourceInterrupts.isInterruption(lastError)) {
+            throw lastError;
+         }
+         if (!usingFallback && fallback != null) {
+            EndpointFailover.recordPrimaryFailure(endpoint, lastError);
+            usingFallback = true;
+            attempt = 0;
+            continue;
+         }
+         if (lastError instanceof SocketTimeoutException && attempt < TIMEOUT_RETRIES) {
+            attempt++;
+            try {
+               Thread.sleep(RETRY_BACKOFF_MS);
+            } catch (InterruptedException error) {
+               Thread.currentThread().interrupt();
+               throw new IOException("Geocoder retry interrupted", error);
+            }
+            continue;
+         }
+         throw lastError;
+      }
    }
 
    static void awaitRequestSlot() throws IOException {

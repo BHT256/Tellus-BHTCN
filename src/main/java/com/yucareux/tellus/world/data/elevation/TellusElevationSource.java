@@ -11,6 +11,7 @@ import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.Tellus;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.mask.TellusLandMaskSource;
 import com.yucareux.tellus.world.data.source.DownloadProgressReporter;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
@@ -63,8 +64,8 @@ public final class TellusElevationSource implements TellusCacheHandle {
    private static final double RESOLUTION_METERS = 30.0;
    private static final double OPENWATERS_NOMINAL_RESOLUTION_METERS = 463.0;
    public static final double MAPTERHORN_SEA_LEVEL_THRESHOLD_METERS = 0.0;
-   private static final String MAPTERHORN_ENDPOINT = EndpointConfig.resolve("tellus.elevation.endpoint", "https://tiles.mapterhorn.com");
-   private static final String OPENWATERS_ENDPOINT = EndpointConfig.resolve("tellus.openwaters.endpoint", "https://tiles.openwaters.io/seascape");
+   private static final EndpointConfig.Endpoint MAPTERHORN_ENDPOINT = EndpointConfig.Endpoint.ELEVATION;
+   private static final EndpointConfig.Endpoint OPENWATERS_ENDPOINT = EndpointConfig.Endpoint.OPENWATERS;
    private static final int MAX_CACHE_TILES = intProperty("tellus.elevation.cacheTiles", 512);
    private static final int RECENT_TILES = 32;
    private static final int AREA_PREFETCH_SAMPLE_POINTS = intProperty("tellus.elevation.areaPrefetch.samples", 25);
@@ -1198,7 +1199,7 @@ public final class TellusElevationSource implements TellusCacheHandle {
    }
 
    private void downloadRawTile(
-      TellusElevationSource.TileKey key, Path cachePath, TellusCacheDomain domain, String endpoint, String providerName
+      TellusElevationSource.TileKey key, Path cachePath, TellusCacheDomain domain, EndpointConfig.Endpoint endpoint, String providerName
    ) {
       if (Files.isRegularFile(cachePath)) {
          return;
@@ -2148,7 +2149,7 @@ public final class TellusElevationSource implements TellusCacheHandle {
    }
 
    private ShortRaster loadTile(
-      TellusElevationSource.TileKey key, Path cachePath, TellusCacheDomain cacheDomain, String endpoint, String providerName
+      TellusElevationSource.TileKey key, Path cachePath, TellusCacheDomain cacheDomain, EndpointConfig.Endpoint endpoint, String providerName
    ) throws IOException {
       if (Files.exists(cachePath)) {
          try {
@@ -2213,13 +2214,28 @@ public final class TellusElevationSource implements TellusCacheHandle {
       }
    }
 
-   private byte[] downloadTile(TellusElevationSource.TileKey key, String endpoint) throws IOException {
+   private byte[] downloadTile(TellusElevationSource.TileKey key, EndpointConfig.Endpoint endpoint) throws IOException {
+      String primary = EndpointConfig.resolve(endpoint);
+      String fallback = EndpointConfig.fallback(endpoint);
       IOException lastFailure = null;
       for (int attempt = 1; attempt <= TILE_DOWNLOAD_ATTEMPTS; attempt++) {
+         boolean degraded = fallback != null && EndpointFailover.isDegraded(endpoint);
          try {
-            return this.downloadTileOnce(key, endpoint);
+            byte[] tile = this.downloadTileOnce(key, degraded ? fallback : primary);
+            if (!degraded) {
+               EndpointFailover.recordPrimarySuccess(endpoint);
+            }
+            return tile;
          } catch (IOException error) {
             lastFailure = error;
+            if (!degraded && fallback != null) {
+               EndpointFailover.recordPrimaryFailure(endpoint, error);
+               try {
+                  return this.downloadTileOnce(key, fallback);
+               } catch (IOException fallbackError) {
+                  lastFailure = fallbackError;
+               }
+            }
             if (attempt < TILE_DOWNLOAD_ATTEMPTS) {
                Tellus.LOGGER.debug(
                   "Elevation tile {}/{}/{} download attempt {}/{} failed; retrying",
@@ -2228,7 +2244,7 @@ public final class TellusElevationSource implements TellusCacheHandle {
                   key.y(),
                   attempt,
                   TILE_DOWNLOAD_ATTEMPTS,
-                  error
+                  lastFailure
                );
                sleepBeforeTileRetry(attempt);
             }

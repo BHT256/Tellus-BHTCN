@@ -20,6 +20,7 @@ import com.yucareux.tellus.network.ManagedTerrainStatusPayload;
 import com.yucareux.tellus.network.ManagedTerrainViewPayload;
 import com.yucareux.tellus.platform.TellusPlatform;
 import com.yucareux.tellus.platform.TellusRuntimePlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.realtime.TellusRealtimeManager;
 import com.yucareux.tellus.world.realtime.TellusRealtimeState;
 import com.yucareux.tellus.world.realtime.WeatherTemperaturePolicy;
@@ -96,6 +97,7 @@ public class TellusCommon {
 
    public static void validateRuntime() {
       configureHttpKeepAlive();
+      EndpointConfig.logActiveEndpoints();
       ExperimentalHeightSupport.validateActiveRuntimeProfileOrThrow();
    }
 

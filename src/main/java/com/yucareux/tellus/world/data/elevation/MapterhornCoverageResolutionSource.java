@@ -12,6 +12,8 @@ import com.yucareux.tellus.cache.TellusCacheFiles;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.source.InputStreamSafety;
 import com.yucareux.tellus.worldgen.EarthProjection;
 import io.github.sebasbaumh.mapbox.vectortile.VectorTile.Tile;
@@ -45,7 +47,6 @@ final class MapterhornCoverageResolutionSource {
    private static final String COVERAGE_LAYER_NAME = "coverage";
    private static final String SOURCE_PROPERTY_NAME = "source";
    private static final String DEFAULT_CATALOG_RESOURCE = "/tellus/elevation/mapterhorn_source_resolutions.json";
-   private static final String DEFAULT_COVERAGE_ENDPOINT = "https://single-archive-tiles.mapterhorn.com/coverage";
    private static final double WEB_MERCATOR_CIRCUMFERENCE_METERS = 40075016.68557849;
    private static final double MIN_LAT = -85.05112878;
    private static final double MAX_LAT = 85.05112878;
@@ -61,7 +62,6 @@ final class MapterhornCoverageResolutionSource {
    private static final int CONNECT_TIMEOUT_MS = intProperty("tellus.mapterhorn.coverage.connectTimeoutMs", 8000, 1000, 120000);
    private static final int READ_TIMEOUT_MS = intProperty("tellus.mapterhorn.coverage.readTimeoutMs", 8000, 1000, 180000);
    private static final int DOWNLOAD_ATTEMPTS = intProperty("tellus.mapterhorn.coverage.downloadAttempts", 2, 1, 5);
-   private static final String COVERAGE_ENDPOINT = stringProperty("tellus.mapterhorn.coverage.endpoint", DEFAULT_COVERAGE_ENDPOINT);
 
    private final MapterhornCoverageResolutionSource.SourceCatalog catalog;
    private final Path cacheRoot;
@@ -203,24 +203,44 @@ final class MapterhornCoverageResolutionSource {
    }
 
    private byte[] downloadTileWithRetry(MapterhornCoverageResolutionSource.TileKey key) throws IOException {
+      EndpointConfig.Endpoint endpoint = EndpointConfig.Endpoint.MAPTERHORN_COVERAGE;
+      String primary = EndpointConfig.resolve(endpoint);
+      String fallback = EndpointConfig.fallback(endpoint);
       IOException lastFailure = null;
       for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+         boolean degraded = fallback != null && EndpointFailover.isDegraded(endpoint);
          try {
-            return downloadTile(key);
+            byte[] payload = downloadTile(key, degraded ? fallback : primary);
+            if (!degraded) {
+               EndpointFailover.recordPrimarySuccess(endpoint);
+            }
+            return payload;
          } catch (IOException error) {
             if (isInterrupted(error)) {
                Thread.currentThread().interrupt();
                throw error;
             }
             lastFailure = error;
+            if (!degraded && fallback != null) {
+               EndpointFailover.recordPrimaryFailure(endpoint, error);
+               try {
+                  return downloadTile(key, fallback);
+               } catch (IOException fallbackError) {
+                  if (isInterrupted(fallbackError)) {
+                     Thread.currentThread().interrupt();
+                     throw fallbackError;
+                  }
+                  lastFailure = fallbackError;
+               }
+            }
          }
       }
       throw new IOException("Mapterhorn coverage download failed for " + key, lastFailure);
    }
 
-   private static byte[] downloadTile(MapterhornCoverageResolutionSource.TileKey key) throws IOException {
+   private static byte[] downloadTile(MapterhornCoverageResolutionSource.TileKey key, String endpoint) throws IOException {
       URI uri = URI.create(
-         String.format(Locale.ROOT, "%s/%d/%d/%d.mvt", COVERAGE_ENDPOINT, key.zoom(), key.x(), key.y())
+         String.format(Locale.ROOT, "%s/%d/%d/%d.mvt", endpoint, key.zoom(), key.x(), key.y())
       );
       HttpURLConnection connection = (HttpURLConnection)uri.toURL().openConnection();
       connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -491,15 +511,6 @@ final class MapterhornCoverageResolutionSource {
       } catch (RuntimeException ignored) {
          return fallback;
       }
-   }
-
-   private static String stringProperty(String key, String fallback) {
-      String value = System.getProperty(key);
-      if (value == null || value.isBlank()) {
-         return fallback;
-      }
-      String trimmed = value.trim();
-      return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
    }
 
    record SourceCatalog(String version, Map<String, Double> sourceResolutions) {

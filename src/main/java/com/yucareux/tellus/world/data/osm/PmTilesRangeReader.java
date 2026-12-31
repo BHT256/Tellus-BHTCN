@@ -4,8 +4,11 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
+import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.pmtiles.PmTilesSafety;
 import com.yucareux.tellus.world.data.source.DownloadProgressReporter;
+import com.yucareux.tellus.world.data.source.SourceInterrupts;
 import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -27,6 +30,7 @@ public final class PmTilesRangeReader {
    private static final long MAX_TILE_PAYLOAD_CACHE_BYTES = 128L * 1024L * 1024L;
    private static final ConcurrentHashMap<ReaderKey, PmTilesRangeReader> SHARED_READERS = new ConcurrentHashMap<>();
    private final URI uri;
+   private final URI fallbackUri;
    private final int connectTimeoutMs;
    private final int readTimeoutMs;
    private final LoadingCache<PmTilesRangeReader.DirectoryKey, PmTilesRangeReader.Directory> directoryCache;
@@ -38,6 +42,7 @@ public final class PmTilesRangeReader {
 
    public PmTilesRangeReader(String url, int connectTimeoutMs, int readTimeoutMs, int directoryCacheEntries) {
       this.uri = requireHttpUri(URI.create(Objects.requireNonNull(url, "url")));
+      this.fallbackUri = deriveFallbackUri(this.uri);
       this.connectTimeoutMs = Math.max(1, connectTimeoutMs);
       this.readTimeoutMs = Math.max(1, readTimeoutMs);
       this.directoryCache = CacheBuilder.newBuilder()
@@ -249,47 +254,82 @@ public final class PmTilesRangeReader {
    private byte[] readBytes(long offset, int length) throws IOException {
       if (length <= 0) {
          return new byte[0];
-      } else {
-         long endInclusive = PmTilesSafety.checkedAdd(offset, length - 1L, "PMTiles HTTP range");
-         if (ManagedTerrainNetworkPolicy.isCacheOnly()) {
-            throw new IOException("Network access is disabled during managed Distant Horizons generation");
-         }
-         HttpURLConnection connection = (HttpURLConnection)this.uri.toURL().openConnection();
-         connection.setRequestProperty("Range", "bytes=" + offset + "-" + endInclusive);
-         connection.setInstanceFollowRedirects(true);
-         connection.setConnectTimeout(this.connectTimeoutMs);
-         connection.setReadTimeout(this.readTimeoutMs);
-         int code = connection.getResponseCode();
-         long expectedBytes = connection.getContentLengthLong();
-         DownloadProgressReporter.requestStarted(expectedBytes);
-
-         byte[] var9;
-         // A fully read response leaves the socket to the JDK keep-alive cache; disconnecting would
-         // force a new TCP+TLS handshake (hundreds of ms to S3) for every tile.
-         boolean reusable = false;
-         try (InputStream input = openStream(connection, code)) {
-            if (code == 200) {
-               if (offset != 0L) {
-                  throw new IOException("PMTiles server ignored a nonzero HTTP range request");
-               }
-               return readFully(input, length);
-            }
-
-            if (code != 206) {
-               throw new IOException("PMTiles HTTP error " + code);
-            }
-
-            var9 = readFully(input, length);
-            reusable = expectedBytes == length;
-         } finally {
-            DownloadProgressReporter.requestFinished();
-            if (!reusable) {
-               connection.disconnect();
-            }
-         }
-
-         return var9;
       }
+      if (ManagedTerrainNetworkPolicy.isCacheOnly()) {
+         throw new IOException("Network access is disabled during managed Distant Horizons generation");
+      }
+      EndpointConfig.Endpoint endpoint = EndpointConfig.Endpoint.OVERTURE_BUCKET;
+      boolean usingFallback = this.fallbackUri != null && EndpointFailover.isDegraded(endpoint);
+      try {
+         byte[] data = this.readOnce(usingFallback ? this.fallbackUri : this.uri, offset, length);
+         if (!usingFallback) {
+            EndpointFailover.recordPrimarySuccess(endpoint);
+         }
+         return data;
+      } catch (IOException error) {
+         if (!SourceInterrupts.isInterruption(error) && !usingFallback && this.fallbackUri != null) {
+            EndpointFailover.recordPrimaryFailure(endpoint, error);
+            try {
+               return this.readOnce(this.fallbackUri, offset, length);
+            } catch (IOException fallbackError) {
+               fallbackError.addSuppressed(error);
+               throw fallbackError;
+            }
+         }
+         throw error;
+      }
+   }
+
+   private byte[] readOnce(URI target, long offset, int length) throws IOException {
+      long endInclusive = PmTilesSafety.checkedAdd(offset, length - 1L, "PMTiles HTTP range");
+      HttpURLConnection connection = (HttpURLConnection)target.toURL().openConnection();
+      connection.setRequestProperty("Range", "bytes=" + offset + "-" + endInclusive);
+      connection.setInstanceFollowRedirects(true);
+      connection.setConnectTimeout(this.connectTimeoutMs);
+      connection.setReadTimeout(this.readTimeoutMs);
+      int code = connection.getResponseCode();
+      long expectedBytes = connection.getContentLengthLong();
+      DownloadProgressReporter.requestStarted(expectedBytes);
+
+      byte[] result;
+      // A fully read response leaves the socket to the JDK keep-alive cache; disconnecting would
+      // force a new TCP+TLS handshake (hundreds of ms to S3) for every tile.
+      boolean reusable = false;
+      try (InputStream input = openStream(connection, code)) {
+         if (code == 200) {
+            if (offset != 0L) {
+               throw new IOException("PMTiles server ignored a nonzero HTTP range request");
+            }
+            return readFully(input, length);
+         }
+
+         if (code != 206) {
+            throw new IOException("PMTiles HTTP error " + code);
+         }
+
+         result = readFully(input, length);
+         reusable = expectedBytes == length;
+      } finally {
+         DownloadProgressReporter.requestFinished();
+         if (!reusable) {
+            connection.disconnect();
+         }
+      }
+
+      return result;
+   }
+
+   private static URI deriveFallbackUri(URI primary) {
+      String primaryBase = EndpointConfig.resolve(EndpointConfig.Endpoint.OVERTURE_BUCKET);
+      String fallbackBase = EndpointConfig.fallback(EndpointConfig.Endpoint.OVERTURE_BUCKET);
+      if (fallbackBase == null) {
+         return null;
+      }
+      String text = primary.toString();
+      if (!text.startsWith(primaryBase + "/")) {
+         return null;
+      }
+      return URI.create(fallbackBase + text.substring(primaryBase.length()));
    }
 
    private static InputStream openStream(HttpURLConnection connection, int code) throws IOException {

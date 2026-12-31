@@ -9,6 +9,7 @@ import com.yucareux.tellus.cache.TellusCacheDomain;
 import com.yucareux.tellus.cache.TellusCacheFiles;
 import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.pmtiles.PmTilesSafety;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
 import com.yucareux.tellus.world.data.source.SourceInterrupts;
@@ -71,7 +72,7 @@ public final class TellusOsmSandSource implements TellusCacheHandle {
    private volatile boolean initialized;
 
    public TellusOsmSandSource() {
-      String pmTilesUrl = System.getProperty("tellus.overture.sand.pmtiles");
+      String pmTilesUrl = EndpointConfig.configuredValue("tellus.overture.sand.pmtiles");
       if (pmTilesUrl == null || pmTilesUrl.isBlank()) {
          pmTilesUrl = OvertureTileUrls.defaultThemeUrl(PM_TILES_THEME);
       }

@@ -10,6 +10,7 @@ import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
 import com.yucareux.tellus.world.data.source.MapTileImageValidator;
 import com.yucareux.tellus.world.data.source.SourceInterrupts;
@@ -38,7 +39,6 @@ public final class TellusLandMaskSource implements TellusCacheHandle {
    private static final double MAX_LAT = 85.05112878;
    private static final double MIN_LON = -180.0;
    private static final double MAX_LON = 180.0;
-   private static final String DEFAULT_BASE_URL = "https://github.com/Yucareux/Tellus-Land-Polygons/releases/download/v1.0.0/";
    private static final String PMTILES_NAME = "tellus_landmask.pmtiles";
    private static final int MAX_CACHE_TILES = intProperty("tellus.landmask.cacheTiles", 256);
    private static final int AREA_PREFETCH_SAMPLE_POINTS = intProperty("tellus.landmask.areaPrefetch.samples", 25);
@@ -53,9 +53,11 @@ public final class TellusLandMaskSource implements TellusCacheHandle {
    private final boolean available;
 
    public TellusLandMaskSource() {
-      String baseUrl = System.getProperty("tellus.landmask.baseUrl", DEFAULT_BASE_URL);
+      String baseUrl = EndpointConfig.resolve(EndpointConfig.Endpoint.LANDMASK);
       String sourceUrl = normalizeBaseUrl(baseUrl) + PMTILES_NAME;
-      this.reader = new PmTilesReader(sourceUrl);
+      String fallbackBase = EndpointConfig.fallback(EndpointConfig.Endpoint.LANDMASK);
+      String fallbackUrl = fallbackBase == null ? null : normalizeBaseUrl(fallbackBase) + PMTILES_NAME;
+      this.reader = new PmTilesReader(sourceUrl, fallbackUrl);
       this.cacheRoot = TellusPlatform.gameDir()
          .resolve("tellus/cache/map/land-mask")
          .resolve(Integer.toUnsignedString(sourceUrl.hashCode(), 36));

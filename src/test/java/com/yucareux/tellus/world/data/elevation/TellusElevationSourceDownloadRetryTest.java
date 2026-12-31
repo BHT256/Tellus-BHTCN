@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import com.sun.net.httpserver.HttpServer;
 import com.yucareux.tellus.cache.TellusCacheDomain;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -48,14 +49,21 @@ class TellusElevationSourceDownloadRetryTest {
       });
       server.start();
       String previousGameDir = System.getProperty("tellus.gameDir");
+      String previousElevationEndpoint = System.getProperty("tellus.elevation.endpoint");
+      String endpoint = "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
       System.setProperty("tellus.gameDir", this.gameDirectory.toString());
+      System.setProperty("tellus.elevation.endpoint", endpoint);
+      // An explicit non-mirror endpoint has no upstream fallback, so every request stays on the local server.
+      Method resetEndpointConfig = Class.forName("com.yucareux.tellus.world.data.EndpointConfig").getDeclaredMethod("resetForTests");
+      resetEndpointConfig.setAccessible(true);
+      resetEndpointConfig.invoke(null);
       try {
          TellusElevationSource source = new TellusElevationSource();
          Class<?> keyClass = Class.forName(TellusElevationSource.class.getName() + "$TileKey");
          Constructor<?> keyConstructor = keyClass.getDeclaredConstructor(int.class, int.class, int.class);
          keyConstructor.setAccessible(true);
          Method loadTile = TellusElevationSource.class.getDeclaredMethod(
-            "loadTile", keyClass, Path.class, TellusCacheDomain.class, String.class, String.class
+            "loadTile", keyClass, Path.class, TellusCacheDomain.class, EndpointConfig.Endpoint.class, String.class
          );
          loadTile.setAccessible(true);
          Object key = keyConstructor.newInstance(11, 1, 1);
@@ -63,10 +71,9 @@ class TellusElevationSourceDownloadRetryTest {
          Method cachePathOf = TellusElevationSource.class.getDeclaredMethod("cachePath", keyClass);
          cachePathOf.setAccessible(true);
          Path cachePath = (Path)cachePathOf.invoke(source, key);
-         String endpoint = "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
          Executable load = () -> {
             try {
-               loadTile.invoke(source, key, cachePath, TellusCacheDomain.TERRAIN, endpoint, "Test");
+               loadTile.invoke(source, key, cachePath, TellusCacheDomain.TERRAIN, EndpointConfig.Endpoint.ELEVATION, "Test");
             } catch (InvocationTargetException error) {
                throw error.getCause();
             }
@@ -95,6 +102,12 @@ class TellusElevationSourceDownloadRetryTest {
          } else {
             System.setProperty("tellus.gameDir", previousGameDir);
          }
+         if (previousElevationEndpoint == null) {
+            System.clearProperty("tellus.elevation.endpoint");
+         } else {
+            System.setProperty("tellus.elevation.endpoint", previousElevationEndpoint);
+         }
+         resetEndpointConfig.invoke(null);
          server.stop(0);
       }
    }

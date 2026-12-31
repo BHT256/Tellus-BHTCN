@@ -11,6 +11,7 @@ import com.yucareux.tellus.cache.TellusCacheFiles;
 import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.source.MapTileImageValidator;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -44,7 +45,8 @@ public class SlippyMapTileCache implements TellusCacheHandle {
    private static final long RETRY_BASE_NANOS = TimeUnit.SECONDS.toNanos(1L);
    private static final long RETRY_MAX_NANOS = TimeUnit.SECONDS.toNanos(30L);
    private static final String USER_AGENT = "Tellus-Minecraft-Mod (+https://github.com/Yucareux/Tellus)";
-   private static final String TILES_ENDPOINT = EndpointConfig.resolve("tellus.tiles.endpoint", "https://tile.openstreetmap.org");
+   private static final String TILES_PRIMARY_URL = EndpointConfig.resolve(EndpointConfig.Endpoint.OSM_TILES);
+   private static final String TILES_FALLBACK_URL = EndpointConfig.fallback(EndpointConfig.Endpoint.OSM_TILES);
    private final Object schedulingLock = new Object();
    private final AtomicLong taskSequence = new AtomicLong();
    private final ThreadPoolExecutor loadingService = new ThreadPoolExecutor(
@@ -292,7 +294,43 @@ public class SlippyMapTileCache implements TellusCacheHandle {
          }
       }
 
-      URI uri = URI.create(String.format("%s/%s/%s/%s.png", TILES_ENDPOINT, pos.getZoom(), pos.getX(), pos.getY()));
+      EndpointConfig.Endpoint endpoint = EndpointConfig.Endpoint.OSM_TILES;
+      String primary = TILES_PRIMARY_URL;
+      String fallback = TILES_FALLBACK_URL;
+      boolean usingFallback = fallback != null && EndpointFailover.isDegraded(endpoint);
+      try {
+         byte[] data = this.downloadTile(pos, task, usingFallback ? fallback : primary);
+         if (!usingFallback) {
+            EndpointFailover.recordPrimarySuccess(endpoint);
+         }
+         if (!this.shuttingDown && TellusCacheRegistry.isCurrent(TellusCacheDomain.OSM, generation)) {
+            this.cacheData(cachePath, data, generation);
+         }
+         return data;
+      } catch (IOException error) {
+         if (!this.isCancelledLoad(error, task) && !usingFallback && fallback != null && this.shouldFailover(error)) {
+            EndpointFailover.recordPrimaryFailure(endpoint, error);
+            try {
+               byte[] data = this.downloadTile(pos, task, fallback);
+               if (!this.shuttingDown && TellusCacheRegistry.isCurrent(TellusCacheDomain.OSM, generation)) {
+                  this.cacheData(cachePath, data, generation);
+               }
+               return data;
+            } catch (IOException fallbackError) {
+               fallbackError.addSuppressed(error);
+               throw fallbackError;
+            }
+         }
+         throw error;
+      }
+   }
+
+   private boolean shouldFailover(IOException error) {
+      return !(error instanceof SlippyMapTileCache.TileHttpException http) || http.status != HttpURLConnection.HTTP_NOT_FOUND;
+   }
+
+   private byte[] downloadTile(SlippyMapTilePos pos, SlippyMapTileCache.TileLoadTask task, String baseUrl) throws IOException {
+      URI uri = URI.create(String.format("%s/%s/%s/%s.png", baseUrl, pos.getZoom(), pos.getX(), pos.getY()));
       URL url = uri.toURL();
       HttpURLConnection connection = (HttpURLConnection)url.openConnection();
       task.attachConnection(connection);
@@ -317,9 +355,6 @@ public class SlippyMapTileCache implements TellusCacheHandle {
             byte[] data = MapTileImageValidator.readBounded(input, MAX_TILE_BYTES);
             MapTileImageValidator.validatePng(data, MAX_TILE_DIMENSION, MAX_TILE_DIMENSION);
             this.throwIfCancelled(task);
-            if (!this.shuttingDown && TellusCacheRegistry.isCurrent(TellusCacheDomain.OSM, generation)) {
-               this.cacheData(cachePath, data, generation);
-            }
             return data;
          } finally {
             task.detachStream(stream);

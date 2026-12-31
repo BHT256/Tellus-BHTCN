@@ -11,6 +11,8 @@ import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
 import com.yucareux.tellus.world.data.source.SourceInterrupts;
 import com.yucareux.tellus.worldgen.EarthProjection;
@@ -45,8 +47,7 @@ import java.util.function.BiConsumer;
  */
 public final class TellusCanopyHeightSource implements TellusCacheHandle {
    public static final String DATASET_NAME = "ETH Global Canopy Height 2020";
-   public static final String SERVICE_URL =
-      "https://tiledimageservices.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/10m_Tree_Canopy_Height/ImageServer";
+   public static final String SERVICE_URL = EndpointConfig.Endpoint.CANOPY_HEIGHT.defaultValue();
    private static final int TILE_SIZE = 256;
    private static final int MIN_LEVEL = 0;
    private static final int NATIVE_LEVEL = 13;
@@ -77,6 +78,7 @@ public final class TellusCanopyHeightSource implements TellusCacheHandle {
    private static final long FAILURE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(30L);
 
    private final String serviceUrl = configuredServiceUrl();
+   private final String fallbackServiceUrl = EndpointConfig.fallback(EndpointConfig.Endpoint.CANOPY_HEIGHT);
    private final Path cacheRoot = TellusPlatform.gameDir().resolve("tellus/cache/canopy-height-eth-2020-v1/arcgis-living-atlas");
    private final HttpClient httpClient = HttpClient.newBuilder()
       .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
@@ -406,33 +408,60 @@ public final class TellusCanopyHeightSource implements TellusCacheHandle {
    }
 
    private byte[] fetchTile(TileKey key) throws IOException {
-      URI uri = URI.create(this.serviceUrl + "/tile/" + key.level() + "/" + key.row() + "/" + key.column());
+      String primary = this.serviceUrl;
+      String fallback = this.fallbackServiceUrl;
       IOException lastError = null;
       for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+         boolean degraded = fallback != null && EndpointFailover.isDegraded(EndpointConfig.Endpoint.CANOPY_HEIGHT);
          try {
-            HttpRequest request = HttpRequest.newBuilder(uri)
-               .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-               .header("Accept", "application/octet-stream")
-               .header("User-Agent", "Tellus-Minecraft-Mod/" + MinecraftRelease.VERSION)
-               .GET()
-               .build();
-            HttpResponse<byte[]> response = this.httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200) {
-               throw new IOException("HTTP " + response.statusCode() + " from ETH canopy tile service");
-            }
-            byte[] body = response.body();
-            if (body.length == 0 || body.length > MAX_RESPONSE_BYTES) {
-               throw new IOException("Unexpected ETH canopy tile size " + body.length);
+            byte[] body = this.requestTile(key, degraded ? fallback : primary);
+            if (!degraded) {
+               EndpointFailover.recordPrimarySuccess(EndpointConfig.Endpoint.CANOPY_HEIGHT);
             }
             return body;
-         } catch (InterruptedException error) {
+         } catch (InterruptedIOException error) {
             Thread.currentThread().interrupt();
-            throw (IOException)new InterruptedIOException("Interrupted while downloading ETH canopy tile").initCause(error);
+            throw error;
          } catch (IOException error) {
             lastError = error;
+            if (!degraded && fallback != null) {
+               EndpointFailover.recordPrimaryFailure(EndpointConfig.Endpoint.CANOPY_HEIGHT, error);
+               try {
+                  return this.requestTile(key, fallback);
+               } catch (InterruptedIOException fallbackError) {
+                  Thread.currentThread().interrupt();
+                  throw fallbackError;
+               } catch (IOException fallbackError) {
+                  lastError = fallbackError;
+               }
+            }
          }
       }
       throw Objects.requireNonNullElseGet(lastError, () -> new IOException("Unable to download ETH canopy tile"));
+   }
+
+   private byte[] requestTile(TileKey key, String baseUrl) throws IOException {
+      URI uri = URI.create(baseUrl + "/tile/" + key.level() + "/" + key.row() + "/" + key.column());
+      try {
+         HttpRequest request = HttpRequest.newBuilder(uri)
+            .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "Tellus-Minecraft-Mod/" + MinecraftRelease.VERSION)
+            .GET()
+            .build();
+         HttpResponse<byte[]> response = this.httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+         if (response.statusCode() != 200) {
+            throw new IOException("HTTP " + response.statusCode() + " from ETH canopy tile service");
+         }
+         byte[] body = response.body();
+         if (body.length == 0 || body.length > MAX_RESPONSE_BYTES) {
+            throw new IOException("Unexpected ETH canopy tile size " + body.length);
+         }
+         return body;
+      } catch (InterruptedException error) {
+         Thread.currentThread().interrupt();
+         throw (IOException)new InterruptedIOException("Interrupted while downloading ETH canopy tile").initCause(error);
+      }
    }
 
    private void pruneDiskCachePeriodically() {
@@ -610,12 +639,7 @@ public final class TellusCanopyHeightSource implements TellusCacheHandle {
    }
 
    private static String configuredServiceUrl() {
-      String configured = System.getProperty("tellus.canopyHeight.serviceUrl", SERVICE_URL);
-      String normalized = configured == null || configured.isBlank() ? SERVICE_URL : configured.trim();
-      while (normalized.endsWith("/")) {
-         normalized = normalized.substring(0, normalized.length() - 1);
-      }
-      return normalized;
+      return EndpointConfig.resolve(EndpointConfig.Endpoint.CANOPY_HEIGHT);
    }
 
    @Override

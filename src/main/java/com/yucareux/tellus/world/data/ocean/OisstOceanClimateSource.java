@@ -11,6 +11,7 @@ import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.source.InputStreamSafety;
 import com.yucareux.tellus.worldgen.EarthProjection;
 import java.io.BufferedReader;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import net.minecraft.util.Mth;
 
@@ -49,8 +51,7 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
    private static final int BLOCK_CELLS = 60;
    private static final int BLOCK_AREA = BLOCK_CELLS * BLOCK_CELLS;
    private static final int MONTHS = 12;
-   private static final String DEFAULT_BASE_URL = "https://psl.noaa.gov/thredds/dodsC/Datasets/noaa.oisst.v2.highres";
-   private static final String BASE_URL = System.getProperty("tellus.oisst.baseUrl", DEFAULT_BASE_URL);
+   private static final String BASE_URL = EndpointConfig.resolve(EndpointConfig.Endpoint.OISST);
    private static final String SST_FILE = "sst.mon.ltm.1991-2020.nc";
    private static final String ICE_FILE = "icec.mon.ltm.1991-2020.nc";
    private static final String SOURCE_CACHE_ID = Integer.toUnsignedString((BASE_URL + '|' + SST_FILE + '|' + ICE_FILE).hashCode(), 16);
@@ -64,8 +65,9 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
    private static final int MAX_CACHE_CELLS = intProperty("tellus.oisst.cacheCells", 4096);
    private static final int MAX_CACHE_BLOCKS = intProperty("tellus.oisst.cacheBlocks", 64);
    private static final String HTTP_USER_AGENT = "Tellus/1.0 (Minecraft Mod)";
-   // A retired dataset answers HTTP 404. Stop asking once that is known this session.
-   private static volatile boolean endpointMissing;
+   // A timeout or 5xx opens the gate for a cooldown so every 15-degree block does not wait on the same failure.
+   private static final int FAILURE_COOLDOWN_SECONDS = intProperty("tellus.oisst.failureCooldownSec", 300);
+   private final OisstCircuit circuit = new OisstCircuit(TimeUnit.SECONDS.toNanos(FAILURE_COOLDOWN_SECONDS), System::nanoTime);
    private final Path cacheRoot;
    private final LoadingCache<OisstOceanClimateSource.CellKey, OisstOceanClimateSource.Sample> cache;
    private final LoadingCache<OisstOceanClimateSource.BlockKey, OisstOceanClimateSource.Sample[]> blocks;
@@ -120,12 +122,17 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
          return cached == null ? fallbackForLatitude(lat) : cached;
       }
 
-      try {
-         return this.cache.get(key);
-      } catch (ExecutionException | UncheckedExecutionException error) {
-         Tellus.LOGGER.debug("Failed to sample NOAA OISST v2 cell {}", key, error);
-         return fallbackForLatitude(lat);
+      if (!this.circuit.isOpen()) {
+         try {
+            return this.cache.get(key);
+         } catch (ExecutionException | UncheckedExecutionException error) {
+            Tellus.LOGGER.debug("Failed to sample NOAA OISST v2 cell {}", key, error);
+         }
       }
+
+      // While the gate is open, reuse whatever is already cached but do not add fallbacks to the cell cache.
+      OisstOceanClimateSource.Sample cached = this.cache.getIfPresent(key);
+      return cached == null ? fallbackForLatitude(lat) : cached;
    }
 
    public boolean preloadAreaInputs(
@@ -158,11 +165,18 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
       boolean available = true;
       int finished = 0;
       for (OisstOceanClimateSource.CellKey key : cells) {
-         try {
-            OisstOceanClimateSource.Sample sample = this.cache.get(key);
+         OisstOceanClimateSource.Sample sample = this.cache.getIfPresent(key);
+         if (sample != null) {
             available &= sample.available();
-         } catch (ExecutionException | RuntimeException error) {
+         } else if (this.circuit.isOpen()) {
             available = false;
+         } else {
+            try {
+               sample = this.cache.get(key);
+               available &= sample.available();
+            } catch (ExecutionException | RuntimeException error) {
+               available = false;
+            }
          }
          finished++;
          if (progress != null) {
@@ -173,7 +187,7 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
    }
 
    private OisstOceanClimateSource.Sample loadSample(OisstOceanClimateSource.CellKey key) {
-      if (endpointMissing) {
+      if (this.circuit.isOpen()) {
          return fallbackForLatitude(key.latCenter());
       }
 
@@ -193,12 +207,15 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
       if (ManagedTerrainNetworkPolicy.isCacheOnly()) {
          throw new IOException("Network access is disabled during managed Distant Horizons generation");
       }
+      if (this.circuit.isOpen()) {
+         throw new IOException("NOAA OISST climatology temporarily unavailable");
+      }
 
       long generation = TellusCacheRegistry.generation(TellusCacheDomain.OISST);
-      double[] sst = this.fetchMonthlyGrid(SST_FILE, "sst", key);
+      double[] sst = this.fetchMonthlyGrid(SST_FILE, "sst", key, true);
       double[] ice;
       try {
-         ice = iceFree(key) ? null : this.fetchMonthlyGrid(ICE_FILE, "icec", key);
+         ice = iceFree(key) ? null : this.fetchMonthlyGrid(ICE_FILE, "icec", key, false);
       } catch (IOException error) {
          // Ice only refines polar biomes; keep the temperatures when it is unavailable.
          Tellus.LOGGER.debug("NOAA OISST ice block {} unavailable", key, error);
@@ -232,8 +249,13 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
       return samples;
    }
 
-   /** Returns the block's 12 monthly values, month-major then row-major; missing values are NaN. */
-   private double[] fetchMonthlyGrid(String file, String variable, OisstOceanClimateSource.BlockKey key) throws IOException {
+   /**
+    * Returns the block's 12 monthly values, month-major then row-major; missing values are NaN.
+    * When {@code tripOnFailure} is set, any failure opens the circuit for the cooldown window so
+    * the next block fails fast instead of waiting on the same upstream problem.
+    */
+   private double[] fetchMonthlyGrid(String file, String variable, OisstOceanClimateSource.BlockKey key, boolean tripOnFailure)
+      throws IOException {
       int latStart = key.latBlock() * BLOCK_CELLS;
       int lonStart = key.lonBlock() * BLOCK_CELLS;
       String url = BASE_URL + "/" + file + ".ascii?" + variable
@@ -245,17 +267,29 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
       connection.setReadTimeout(HTTP_READ_TIMEOUT);
       connection.setRequestProperty("User-Agent", HTTP_USER_AGENT);
       boolean reusable = false;
+      boolean failureRecorded = false;
       try {
          int status = connection.getResponseCode();
-         if (status == 404 && !endpointMissing) {
-            endpointMissing = true;
-            Tellus.LOGGER.warn("NOAA OISST climatology unavailable (HTTP 404); using latitude ocean climate defaults this session");
+         if (status == 404) {
+            failureRecorded = true;
+            if (tripOnFailure && this.circuit.disable()) {
+               Tellus.LOGGER.warn("NOAA OISST climatology unavailable (HTTP 404); using latitude ocean climate defaults this session");
+            }
+            throw new IOException("NOAA OISST climatology returned HTTP 404");
          }
          if (status < 200 || status >= 300) {
+            failureRecorded = true;
+            if (tripOnFailure) {
+               this.tripCircuit("HTTP " + status);
+            }
             throw new IOException("NOAA OISST climatology returned HTTP " + status);
          }
          long contentLength = connection.getContentLengthLong();
          if (contentLength > MAX_RESPONSE_BYTES) {
+            failureRecorded = true;
+            if (tripOnFailure) {
+               this.tripCircuit("response exceeds the safety limit");
+            }
             throw new IOException("NOAA OISST climatology response exceeds the safety limit");
          }
 
@@ -264,12 +298,36 @@ public final class OisstOceanClimateSource implements TellusCacheHandle {
             response = InputStreamSafety.readAllBytes(input, MAX_RESPONSE_BYTES, "NOAA OISST response");
          }
          reusable = true;
-         return parseAsciiGrid(response, variable, BLOCK_CELLS);
+         double[] grid = parseAsciiGrid(response, variable, BLOCK_CELLS);
+         if (tripOnFailure) {
+            this.circuit.succeed();
+         }
+         return grid;
+      } catch (IOException error) {
+         if (tripOnFailure && !failureRecorded) {
+            this.tripCircuit(describeFailure(error));
+         }
+         throw error;
       } finally {
          if (!reusable) {
             connection.disconnect();
          }
       }
+   }
+
+   private void tripCircuit(String reason) {
+      if (this.circuit.trip()) {
+         Tellus.LOGGER.warn(
+            "NOAA OISST climatology unavailable ({}); using latitude ocean climate defaults for {}s",
+            reason,
+            FAILURE_COOLDOWN_SECONDS
+         );
+      }
+   }
+
+   private static String describeFailure(IOException error) {
+      String message = error.getMessage();
+      return message == null || message.isBlank() ? error.getClass().getSimpleName() : error.getClass().getSimpleName() + ": " + message;
    }
 
    private static boolean iceFree(OisstOceanClimateSource.BlockKey key) {

@@ -10,6 +10,8 @@ import com.yucareux.tellus.cache.TellusCacheFiles;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import com.yucareux.tellus.world.data.source.DownloadProgressReporter;
 import com.yucareux.tellus.world.data.source.InputStreamSafety;
 import com.yucareux.tellus.worldgen.EarthProjection;
@@ -61,8 +63,7 @@ final class WorldCoverCogSource {
    static final int TIFF_TILE_SIZE = 1_024;
    static final int[] KNOWN_OVERVIEW_FACTORS = new int[]{1, 2, 4, 8, 16, 32, 64};
 
-   private static final String DEFAULT_BASE_URL =
-      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map";
+   private static final String DEFAULT_BASE_URL = EndpointConfig.Endpoint.WORLDCOVER.defaultValue();
    private static final String FILE_PATTERN = "ESA_WorldCover_10m_2021_v200_%s_Map.tif";
    private static final int METADATA_MAGIC = 0x57434F47;
    private static final int METADATA_VERSION = 1;
@@ -78,6 +79,7 @@ final class WorldCoverCogSource {
    private static final long FAILURE_RETRY_NANOS = 30_000_000_000L;
 
    private final URI baseUri;
+   private final URI fallbackBaseUri;
    private final Path cacheRoot;
    private final RangeAccessFactory rangeAccessFactory;
    private final int fetchRetryAttempts;
@@ -97,6 +99,7 @@ final class WorldCoverCogSource {
    private WorldCoverCogSource(Configuration configuration) {
       this(
          configuration.baseUri(),
+         configuration.fallbackBaseUri(),
          configuration.cacheRoot(),
          uri -> new HttpRangeAccess(uri, configuration.connectTimeoutMs(), configuration.readTimeoutMs()),
          configuration.metadataCacheEntries(),
@@ -119,7 +122,30 @@ final class WorldCoverCogSource {
       int fetchRetryAttempts,
       long maximumDiskCacheBytes
    ) {
+      this(
+         baseUri,
+         null,
+         cacheRoot,
+         rangeAccessFactory,
+         metadataCacheEntries,
+         maximumMemoryCacheBytes,
+         fetchRetryAttempts,
+         maximumDiskCacheBytes
+      );
+   }
+
+   private WorldCoverCogSource(
+      URI baseUri,
+      URI fallbackBaseUri,
+      Path cacheRoot,
+      RangeAccessFactory rangeAccessFactory,
+      int metadataCacheEntries,
+      long maximumMemoryCacheBytes,
+      int fetchRetryAttempts,
+      long maximumDiskCacheBytes
+   ) {
       this.baseUri = normalizeBaseUri(baseUri);
+      this.fallbackBaseUri = fallbackBaseUri == null ? null : normalizeBaseUri(fallbackBaseUri);
       this.cacheRoot = cacheRoot.toAbsolutePath().normalize();
       this.rangeAccessFactory = rangeAccessFactory;
       this.fetchRetryAttempts = Math.max(1, fetchRetryAttempts);
@@ -730,11 +756,20 @@ final class WorldCoverCogSource {
    }
 
    private byte[] fetchRange(URI uri, long offset, int length) throws IOException {
+      URI fallbackUri = this.fallbackUriFor(uri);
       IOException lastFailure = null;
       for (int attempt = 1; attempt <= this.fetchRetryAttempts; attempt++) {
+         boolean degraded = fallbackUri != null && EndpointFailover.isDegraded(EndpointConfig.Endpoint.WORLDCOVER);
          try {
-            return this.rangeAccessFactory.open(uri).read(offset, length);
+            byte[] data = this.rangeAccessFactory.open(degraded ? fallbackUri : uri).read(offset, length);
+            if (!degraded) {
+               EndpointFailover.recordPrimarySuccess(EndpointConfig.Endpoint.WORLDCOVER);
+            }
+            return data;
          } catch (MissingCogException missing) {
+            if (!degraded) {
+               EndpointFailover.recordPrimarySuccess(EndpointConfig.Endpoint.WORLDCOVER);
+            }
             throw missing;
          } catch (IOException error) {
             if (TellusLandCoverSource.isInterruptedLoad(error)) {
@@ -742,9 +777,35 @@ final class WorldCoverCogSource {
                throw error;
             }
             lastFailure = error;
+            if (!degraded && fallbackUri != null) {
+               EndpointFailover.recordPrimaryFailure(EndpointConfig.Endpoint.WORLDCOVER, error);
+               try {
+                  return this.rangeAccessFactory.open(fallbackUri).read(offset, length);
+               } catch (MissingCogException missing) {
+                  throw missing;
+               } catch (IOException fallbackError) {
+                  if (TellusLandCoverSource.isInterruptedLoad(fallbackError)) {
+                     Thread.currentThread().interrupt();
+                     throw fallbackError;
+                  }
+                  lastFailure = fallbackError;
+               }
+            }
          }
       }
       throw new IOException("WorldCover range request failed for " + uri + " at " + offset + "+" + length, lastFailure);
+   }
+
+   private URI fallbackUriFor(URI uri) {
+      if (this.fallbackBaseUri == null) {
+         return null;
+      }
+      String base = this.baseUri.toString();
+      String text = uri.toString();
+      if (!text.startsWith(base)) {
+         return null;
+      }
+      return this.fallbackBaseUri.resolve(text.substring(base.length()));
    }
 
    private URI tileUri(SourceTileKey key) {
@@ -1514,6 +1575,7 @@ final class WorldCoverCogSource {
 
    private record Configuration(
       URI baseUri,
+      URI fallbackBaseUri,
       Path cacheRoot,
       int connectTimeoutMs,
       int readTimeoutMs,
@@ -1530,6 +1592,7 @@ final class WorldCoverCogSource {
             .resolve(namespace);
          return new Configuration(
             baseUri,
+            configuredFallbackBaseUri(),
             cacheRoot,
             intProperty("tellus.worldcover.connectTimeoutMs", 30_000, 1, 120_000),
             intProperty("tellus.worldcover.readTimeoutMs", 60_000, 1, 180_000),
@@ -1540,13 +1603,22 @@ final class WorldCoverCogSource {
          );
       }
 
-      private static URI configuredBaseUri() {
-         String configured = System.getProperty("tellus.worldcover.baseUrl");
-         if (configured == null || configured.isBlank()) {
-            return normalizeBaseUri(URI.create(DEFAULT_BASE_URL));
+      private static URI configuredFallbackBaseUri() {
+         String fallback = EndpointConfig.fallback(EndpointConfig.Endpoint.WORLDCOVER);
+         if (fallback == null) {
+            return null;
          }
          try {
-            return normalizeBaseUri(URI.create(configured.trim()));
+            return normalizeBaseUri(URI.create(fallback));
+         } catch (IllegalArgumentException error) {
+            return null;
+         }
+      }
+
+      private static URI configuredBaseUri() {
+         String configured = EndpointConfig.resolve(EndpointConfig.Endpoint.WORLDCOVER);
+         try {
+            return normalizeBaseUri(URI.create(configured));
          } catch (IllegalArgumentException error) {
             Tellus.LOGGER.warn("Invalid WorldCover base URL '{}', using the official source", configured);
             return normalizeBaseUri(URI.create(DEFAULT_BASE_URL));

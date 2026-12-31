@@ -18,20 +18,73 @@ Server support note: Tellus must be installed on the server, but is not required
 
 This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here.
 
-Endpoints that were hard-coded upstream can be redirected to a mirror (for example a self-hosted Cloudflare Worker) with Java system properties passed as launcher JVM arguments:
+By default every data endpoint uses the original upstream Tellus data source. No private mirror or accelerator is built into the jar, so a public build never sends traffic to a private server. An optional personal mirror can be enabled in the config file (or with JVM arguments); it stays off unless explicitly enabled.
 
-| System property | Upstream default | Data source |
+Endpoints are resolved in this order of precedence:
+
+1. **JVM arguments**: pass `-Dtellus.<name>=<value>` in the launcher, for example `-Dtellus.elevation.endpoint=https://mirror.example/mh`.
+2. **Config file**: edit `config/tellus-cn.properties` in the game directory. The file is created on first launch with every entry commented out and the upstream default shown next to it. Changes apply after a restart.
+3. **Enabled mirror**: only when `tellus.mirror.enabled=true` and `tellus.mirror.baseUrl=<url>` are both set.
+4. **Upstream default**: the original server.
+
+Mirror controls (system property or config file):
+
+| Key | Default | Effect |
 | --- | --- | --- |
-| `tellus.elevation.endpoint` | `https://tiles.mapterhorn.com` | Mapterhorn elevation tiles |
-| `tellus.openwaters.endpoint` | `https://tiles.openwaters.io/seascape` | OpenWaters bathymetry tiles |
-| `tellus.tiles.endpoint` | `https://tile.openstreetmap.org` | Map screen background tiles |
-| `tellus.overture.endpoint` | `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com` | Overture PMTiles bucket |
-| `tellus.geocoding.endpoint` | `https://nominatim.openstreetmap.org` | Place search and reverse geocoding |
-| `tellus.weather.endpoint` | `https://api.open-meteo.com` | Weather forecasts |
+| `tellus.mirror.enabled` | `false` | `true` routes every endpoint without an explicit override through `tellus.mirror.baseUrl`; anything else keeps the upstream endpoints |
+| `tellus.mirror.baseUrl` | empty | Base URL of your own mirror/worker exposing the routes below; without it the mirror stays off |
+| `tellus.mirror.cooldownSec` | `120` | Seconds a failed mirror stays on its upstream fallback; `0` disables the cooldown |
 
-The upstream properties (`tellus.worldcover.baseUrl`, `tellus.canopyHeight.serviceUrl`, `tellus.oisst.baseUrl`, `tellus.landmask.baseUrl`, `tellus.mapterhorn.coverage.endpoint`, `tellus.osm.overpass.endpoint(s)`) keep working as before. Trailing slashes are stripped from the new endpoint values and blank values fall back to the upstream defaults.
+To use your own mirror, add these two lines to `config/tellus-cn.properties` and restart:
 
-Changes relative to upstream `v0.8.4`: the six endpoints above read system properties, the mod metadata lists BHT as author and marks this build as the CN edition, and the GitHub Actions workflow builds and uploads only the 1.21.1 NeoForge jar. The code is licensed under LGPL-3.0-only as upstream; the full modified source is in this repository.
+```properties
+tellus.mirror.enabled=true
+tellus.mirror.baseUrl=https://your-mirror.example
+```
+
+Values are trimmed, trailing slashes are stripped and blank or non-HTTP(S) values are ignored, so a bad entry falls back instead of breaking the data source. The resolved values are cached for the whole session and all of them are printed once in the startup log (`TellusCN endpoints ...`), including which source each one came from and the fallback address when there is one.
+
+| Config key / system property | Upstream default | Mirror route | Data source |
+| --- | --- | --- | --- |
+| `tellus.elevation.endpoint` | `https://tiles.mapterhorn.com` | `/mh` | Mapterhorn elevation tiles |
+| `tellus.openwaters.endpoint` | `https://tiles.openwaters.io/seascape` | `/ow` | OpenWaters bathymetry tiles |
+| `tellus.tiles.endpoint` | `https://tile.openstreetmap.org` | `/osm` | Map screen background tiles |
+| `tellus.overture.endpoint` | `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com` | `/ov` | Overture PMTiles bucket |
+| `tellus.geocoding.endpoint` | `https://nominatim.openstreetmap.org` | `/geo` | Place search and reverse geocoding |
+| `tellus.weather.endpoint` | `https://api.open-meteo.com` | `/meteo` | Weather forecasts |
+| `tellus.worldcover.baseUrl` | `https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map` | `/wc/v200/2021/map` | ESA WorldCover COG tiles |
+| `tellus.canopyHeight.serviceUrl` | `https://tiledimageservices.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/10m_Tree_Canopy_Height/ImageServer` | `/arcgis` | Tree canopy height tiles |
+| `tellus.oisst.baseUrl` | `https://psl.noaa.gov/thredds/dodsC/Datasets/noaa.oisst.v2.highres` | `/oisst/Datasets/noaa.oisst.v2.highres` | OISST ocean climate (OPeNDAP) |
+| `tellus.landmask.baseUrl` | `https://github.com/Yucareux/Tellus-Land-Polygons/releases/download/v1.0.0/` | `/gh/Yucareux/Tellus-Land-Polygons/releases/download/v1.0.0/` | Land mask PMTiles release |
+| `tellus.mapterhorn.coverage.endpoint` | `https://single-archive-tiles.mapterhorn.com/coverage` | `/mhc` | Mapterhorn source coverage tiles |
+| `tellus.osm.overpass.endpoints` | `https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.openstreetmap.ru/api/interpreter` | `/overpass/api/interpreter` | OSM Overpass road queries (comma separated; `tellus.osm.overpass.endpoint` is still accepted as a single-endpoint fallback) |
+
+**Automatic fallback.** Only when the mirror is enabled (or an explicit per-endpoint value equals the enabled mirror address for that endpoint) and a request fails - network error, timeout, non-2xx reply or malformed body - is it retried once against the upstream address. The endpoint then stays on the upstream for the cooldown (`tellus.mirror.cooldownSec`, default 120 seconds) so a broken mirror does not add its timeout to every subsequent tile or block; after the cooldown the next request probes the mirror again and switches back as soon as it answers. "Not found" replies that are part of normal operation (HTTP 404/204 for missing tiles or blocks) are not treated as mirror failures. Explicit overrides to any other address are used as given and do not fail over. With the mirror disabled (the default) there is no failover logic at all and every request goes straight to the upstream. Overpass uses its own list rotation (the mirror first, then the public servers when the mirror is enabled); OISST keeps its fail-fast cooldown below instead of an upstream retry, because its upstream OPeNDAP server is currently unreachable.
+
+Optional overrides also accept the config file: `tellus.overture.release` (pin the Overture release id) and `tellus.overture.{roads,buildings,infrastructure,water,sand,landCover}.pmtiles` (full URL for one theme file).
+
+OISST ocean climate fails fast when its OPeNDAP source is unreachable: HTTP 404 disables it for the rest of the session, while timeouts, connection errors, 5xx and malformed responses open a 300 second cooldown (`-Dtellus.oisst.failureCooldownSec=...`) instead of making every 15-degree ocean block wait on the same failure. Affected cells fall back to latitude-based climate defaults, and existing disk-cached blocks are still used.
+
+The optional mirror used during testing is a Cloudflare Worker (`tellus-mirror`, not part of the published jar). The paths above are relative to `tellus.mirror.baseUrl`; each route strips its prefix and forwards the rest of the path to the upstream, so a full endpoint value is the mirror base plus the route and upstream path:
+
+| Worker route | Example value | Config key |
+| --- | --- | --- |
+| `/wc` | `https://your-mirror.example/wc/v200/2021/map` | `tellus.worldcover.baseUrl` |
+| `/arcgis` | `https://your-mirror.example/arcgis` | `tellus.canopyHeight.serviceUrl` |
+| `/gh` | `https://your-mirror.example/gh/Yucareux/Tellus-Land-Polygons/releases/download/v1.0.0/` | `tellus.landmask.baseUrl` |
+| `/oisst` | `https://your-mirror.example/oisst/Datasets/noaa.oisst.v2.highres` | `tellus.oisst.baseUrl` |
+| `/mh` | `https://your-mirror.example/mh` | `tellus.elevation.endpoint` |
+| `/ow` | `https://your-mirror.example/ow` | `tellus.openwaters.endpoint` |
+| `/osm` | `https://your-mirror.example/osm` | `tellus.tiles.endpoint` |
+| `/ov` | `https://your-mirror.example/ov` | `tellus.overture.endpoint` |
+| `/mhc` | `https://your-mirror.example/mhc` | `tellus.mapterhorn.coverage.endpoint` |
+| `/geo` | `https://your-mirror.example/geo` | `tellus.geocoding.endpoint` |
+| `/meteo` | `https://your-mirror.example/meteo` | `tellus.weather.endpoint` |
+| `/overpass` | `https://your-mirror.example/overpass/api/interpreter` | `tellus.osm.overpass.endpoints` |
+
+Worker routes have per-route upstream timeouts (kept below the mod's read timeouts, e.g. 3 s for `/oisst`, 5 s for `/osm`/`/geo`/`/meteo`, 7 s for tiles, 9 s for `/overpass`) and retry transient failures once where the client does not retry itself. `/overpass` forwards POST queries without caching and fails over from `overpass-api.de` to `overpass.kumi.systems`; `/geo` normalizes cache keys (sorted parameters, lowercase compacted `q`, 5-decimal `lat`/`lon`) so equivalent searches share a cache entry.
+
+Changes relative to upstream `v0.8.4`: all data endpoints are resolved through a single config/system-property/opt-in-mirror layer with upstream as the default and automatic fallback plus cooldown for an enabled mirror, the mod metadata lists BHT as author and marks this build as the CN edition, and the GitHub Actions workflow builds and uploads only the 1.21.1 NeoForge jar. The code is licensed under LGPL-3.0-only as upstream; the full modified source is in this repository.
 
 ## Supported Minecraft versions
 

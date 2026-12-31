@@ -35,8 +35,9 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
 
       # CN fork: only the Minecraft 1.21.1 NeoForge target is built.
+      # Restrict target selection so unrelated loaders (e.g. Forge 1.20.1) are not configured.
       - name: Build NeoForge 1.21.1
-        run: ./gradlew :mc1211-neoforge:build --stacktrace
+        run: ./gradlew -PtellusTargets=mc1211,mc1211-neoforge :mc1211-neoforge:build --stacktrace
 
       - name: Upload NeoForge 1.21.1 jar
         uses: actions/upload-artifact@v4

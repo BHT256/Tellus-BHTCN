@@ -11,6 +11,7 @@ import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
 import com.yucareux.tellus.platform.TellusPlatform;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.osm.OvertureTileUrls;
 import com.yucareux.tellus.world.data.osm.PmTilesRangeReader;
 import com.yucareux.tellus.world.data.pmtiles.PmTilesSafety;
@@ -115,7 +116,7 @@ public final class TellusLandCoverSource implements TellusCacheHandle {
    private volatile long nextInitializationAttemptNanos;
 
    public TellusLandCoverSource() {
-      String pmTilesUrl = System.getProperty("tellus.overture.landCover.pmtiles");
+      String pmTilesUrl = EndpointConfig.configuredValue("tellus.overture.landCover.pmtiles");
       if (pmTilesUrl == null || pmTilesUrl.isBlank()) {
          pmTilesUrl = OvertureTileUrls.defaultThemeUrl(PM_TILES_THEME);
       }

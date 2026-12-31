@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yucareux.tellus.world.data.EndpointConfig;
+import com.yucareux.tellus.world.data.EndpointFailover;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -22,14 +23,38 @@ public final class OpenMeteoClient {
    private static final float SNOW_ACCUM_SCALE = 10.0F;
    private static final float TEMP_MELT_THRESHOLD = 2.0F;
    private static final String USER_AGENT = "Tellus/1.0 (open-meteo.com)";
-   private static final String API_BASE_URL = EndpointConfig.resolve("tellus.weather.endpoint", "https://api.open-meteo.com");
+   private static final String API_PRIMARY_URL = EndpointConfig.resolve(EndpointConfig.Endpoint.WEATHER);
+   private static final String API_FALLBACK_URL = EndpointConfig.fallback(EndpointConfig.Endpoint.WEATHER);
 
    public OpenMeteoClient.WeatherPointData fetch(double latitude, double longitude) throws IOException {
       if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
          || latitude < -90.0 || latitude > 90.0 || longitude < -180.0 || longitude > 180.0) {
          throw new IllegalArgumentException("Weather coordinates are outside the valid latitude/longitude range");
       }
-      String url = buildUrl(latitude, longitude);
+      EndpointConfig.Endpoint endpoint = EndpointConfig.Endpoint.WEATHER;
+      boolean usingFallback = API_FALLBACK_URL != null && EndpointFailover.isDegraded(endpoint);
+      try {
+         OpenMeteoClient.WeatherPointData data = fetchFrom(usingFallback ? API_FALLBACK_URL : API_PRIMARY_URL, latitude, longitude);
+         if (!usingFallback) {
+            EndpointFailover.recordPrimarySuccess(endpoint);
+         }
+         return data;
+      } catch (IOException error) {
+         if (!usingFallback && API_FALLBACK_URL != null) {
+            EndpointFailover.recordPrimaryFailure(endpoint, error);
+            try {
+               return fetchFrom(API_FALLBACK_URL, latitude, longitude);
+            } catch (IOException fallbackError) {
+               fallbackError.addSuppressed(error);
+               throw fallbackError;
+            }
+         }
+         throw error;
+      }
+   }
+
+   private static OpenMeteoClient.WeatherPointData fetchFrom(String apiBaseUrl, double latitude, double longitude) throws IOException {
+      String url = buildUrl(apiBaseUrl, latitude, longitude);
       HttpURLConnection connection = (HttpURLConnection)URI.create(url).toURL().openConnection();
       try {
          connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -141,11 +166,11 @@ public final class OpenMeteoClient {
       return Mth.clamp(snowIndex, 0.0F, 1.0F);
    }
 
-   private static String buildUrl(double latitude, double longitude) {
+   private static String buildUrl(String apiBaseUrl, double latitude, double longitude) {
       return String.format(
          Locale.ROOT,
          "%s/v1/forecast?latitude=%.5f&longitude=%.5f&current=weather_code,temperature_2m,precipitation,snowfall&hourly=temperature_2m,snowfall&past_days=%d&forecast_days=1&timezone=auto",
-         API_BASE_URL,
+         apiBaseUrl,
          latitude,
          longitude,
          historyDays()
