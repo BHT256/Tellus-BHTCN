@@ -50,7 +50,7 @@ jobs:
       - name: Upload jars
         uses: actions/upload-artifact@v4
         with:
-          name: DistantHorizons-TellusCN-1.21.1
+          name: DistantHorizons-Neoforge-3.5.0-TellusCN-1.21.1
           path: out/*.jar
           if-no-files-found: error
 
@@ -63,10 +63,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: DistantHorizons-TellusCN-1.21.1
+          name: DistantHorizons-Neoforge-3.5.0-TellusCN-1.21.1
           path: out
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/DistantHorizons-Neoforge-*.jar --title "$GITHUB_REF_NAME" --notes "TellusCN fork of Distant Horizons 3.5.0 for Minecraft 1.21.1 (NeoForge)."
+        run: gh release create "$GITHUB_REF_NAME" out/DistantHorizons-Neoforge-*.jar --title "DistantHorizons-Neoforge-3.5.0-TellusCN-1.21.1" --notes "TellusCN fork of Distant Horizons 3.5.0 (API 7.4.0) for Minecraft 1.21.1 (NeoForge)."
