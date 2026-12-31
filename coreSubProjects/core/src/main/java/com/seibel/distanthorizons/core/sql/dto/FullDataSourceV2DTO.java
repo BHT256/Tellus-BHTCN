@@ -341,7 +341,14 @@ public class FullDataSourceV2DTO
 				// write column data (will be skipped if no data was present)
 				for (int y = 0; y < columnLength; y++)
 				{
-					compressedOut.writeLong(dataColumn.getLong(y));
+					try
+					{
+						compressedOut.writeLong(FullDataPointUtil.toLegacyDataPoint(dataColumn.getLong(y)));
+					}
+					catch (DataCorruptedException e)
+					{
+						throw new IOException(e);
+					}
 				}
 			}
 		}
@@ -370,7 +377,7 @@ public class FullDataSourceV2DTO
 				// read column data (will be skipped if no data was present)
 				for (int y = 0; y < dataColumnLength; y++)
 				{
-					long dataPoint = compressedIn.readLong();
+					long dataPoint = FullDataPointUtil.fromLegacyDataPoint(compressedIn.readLong());
 					if (VALIDATE_INPUT_DATAPOINTS)
 					{
 						FullDataPointUtil.validateDatapoint(dataPoint);
