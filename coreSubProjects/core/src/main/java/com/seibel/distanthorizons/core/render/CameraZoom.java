@@ -15,6 +15,8 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccess
 import com.seibel.distanthorizons.core.wrapperInterfaces.world.IClientLevelWrapper;
 import com.seibel.distanthorizons.coreapi.util.MathUtil;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Describes how far the camera is currently zoomed in
  * and which area of the world is visible through it.
@@ -37,6 +39,14 @@ public class CameraZoom
 	 * @see CameraZoom#coneTanHalfAngle
 	 */
 	private static final double ZOOM_CONE_PADDING_MULTIPLIER = 1.5;
+	/**
+	 * How long the camera has to stay zoomed in before LOD detail follows it. <br>
+	 * MC 26.3 starts the camera's FOV multiplier at 0 on the first world join after launch,
+	 * so the first frames look like an 8-16x zoom. Reacting to that queued a cone of
+	 * full detail LODs out to the render distance, which could take several minutes to generate.
+	 * A spyglass or zoom key is held much longer than this.
+	 */
+	private static final long ZOOM_ACTIVATION_DELAY_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
 	
 	
 	public static final CameraZoom INSTANCE = CameraZoom.createNotZoomed();
@@ -62,6 +72,9 @@ public class CameraZoom
 	/** the camera's look direction projected onto the XZ plane, normalized */
 	public double lookDirectionZ;
 	
+	/** when the camera started looking zoomed in, -1 if it isn't */
+	private long zoomStartNanos = -1;
+	
 	/** how far along the look direction the zoomed camera can see the level */
 	public double maxViewDistanceInBlocks;
 
@@ -70,6 +83,7 @@ public class CameraZoom
 	/** where the crosshair hits the LODs */
 	public double crosshairTargetBlockPosZ;
 	public boolean hasCrosshairTarget = false;
+	
 	
 	
 	
@@ -115,7 +129,7 @@ public class CameraZoom
 		if (!Config.Client.Advanced.Graphics.Quality.increaseQualityWhenZoomedIn.get())
 		{
 			// zoom quality disabled
-			this.set(CameraZoom.NOT_ZOOMED);
+			this.setNotZoomed();
 			return;
 		}
 		
@@ -123,7 +137,7 @@ public class CameraZoom
 		DhApiMat4f projectionMatrix = renderState.mcProjectionMatrix;
 		if (projectionMatrix == null)
 		{
-			this.set(CameraZoom.NOT_ZOOMED);
+			this.setNotZoomed();
 			return;
 		}
 		
@@ -134,7 +148,7 @@ public class CameraZoom
 			projectionMatrix = renderState.mcModelViewMatrix;
 			if (projectionMatrix == null)
 			{
-				this.set(CameraZoom.NOT_ZOOMED);
+				this.setNotZoomed();
 				return;
 			}
 		}
@@ -157,7 +171,7 @@ public class CameraZoom
 			// ignores minor FOV reductions (IE vanilla FOV effects), 
 			// FOV increases (IE sprinting), 
 			// and non-perspective projections (IE shadow map rendering)
-			this.set(CameraZoom.NOT_ZOOMED);
+			this.setNotZoomed();
 			return;
 		}
 		
@@ -174,7 +188,7 @@ public class CameraZoom
 		{
 			// looking almost straight up or down,
 			// no horizontal direction is being zoomed at
-			this.set(CameraZoom.NOT_ZOOMED);
+			this.setNotZoomed();
 			return;
 		}
 		
@@ -189,7 +203,7 @@ public class CameraZoom
 		if (clientLevelWrapper == null)
 		{
 			// no level is loaded
-			this.set(CameraZoom.NOT_ZOOMED);
+			this.setNotZoomed();
 			return;
 		}
 		int levelMinY = clientLevelWrapper.getMinHeight();
@@ -214,12 +228,30 @@ public class CameraZoom
 		}
 
 		
+		// only follow zooms that are held,
+		// brief FOV dips (IE the first frames after joining a world) shouldn't change LOD detail
+		long nowNanos = System.nanoTime();
+		if (this.zoomStartNanos == -1)
+		{
+			this.zoomStartNanos = nowNanos;
+		}
+		if (nowNanos - this.zoomStartNanos < ZOOM_ACTIVATION_DELAY_NANOS)
+		{
+			this.set(CameraZoom.NOT_ZOOMED);
+			return;
+		}
+		
 		this.set(
 			magnification, coneTanHalfAngle,
 			lookAtVector.x / lookLengthXZ, lookAtVector.z / lookLengthXZ,
 			maxViewDistanceInBlocks);
 	}
 	
+	private void setNotZoomed()
+	{
+		this.zoomStartNanos = -1;
+		this.set(CameraZoom.NOT_ZOOMED);
+	}
 	private void set(CameraZoom that)
 	{
 		this.set(that.magnification, that.coneTanHalfAngle, that.lookDirectionX, that.lookDirectionZ, that.maxViewDistanceInBlocks);

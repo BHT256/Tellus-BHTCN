@@ -120,12 +120,14 @@ public class PriorityTaskPicker
 				// or until this executor is empty,
 				// or until we should move on to the next executor
 				while (this.occupiedThreadsRef.get() < Config.Common.MultiThreading.numberOfThreads.get()
+						&& executor.canTakeAnotherThread()
 						&& (task = executor.taskQueue.poll()) != null)
 				{
 					try
 					{
 						executor.runTask(task);
 						this.occupiedThreadsRef.getAndIncrement();
+						executor.occupiedThreadsRef.getAndIncrement();
 					}
 					catch (RejectedExecutionException e)
 					{
@@ -251,6 +253,14 @@ public class PriorityTaskPicker
 		
 		private final AtomicInteger runningTasksRef = new AtomicInteger(0);
 		private final AtomicInteger completedTasksRef = new AtomicInteger(0);
+		/** tasks handed to {@link #threadPoolExecutor} that haven't finished yet */
+		private final AtomicInteger occupiedThreadsRef = new AtomicInteger(0);
+		
+		/** 
+		 * The share of the threads this executor may occupy while another executor has tasks waiting. <br>
+		 * Without it a higher priority executor with a steady stream of tasks never leaves a thread to the others.
+		 */
+		private double maxThreadShareWhileOthersWait = 1.0;
 		
 		/** 
 		 * a higher number means this executor will run before others. <br> 
@@ -346,6 +356,42 @@ public class PriorityTaskPicker
 		
 		/** The passed in {@link Runnable} must be exactly the same as the one passed into {@link PriorityTaskPicker.Executor#execute(Runnable)} */
 		public void remove(@NotNull Runnable command) { this.taskQueue.removeIf(trackedRunnable -> trackedRunnable.command == command); }
+		
+		/** Lets a paused executor resume as soon as it can run again instead of at the next periodic check. */
+		public void wakeUp() { this.parentTaskPicker.tryStartNextTask(); }
+		
+		/** @see #maxThreadShareWhileOthersWait */
+		public Executor limitThreadShareWhileOthersWait(double share)
+		{
+			this.maxThreadShareWhileOthersWait = share;
+			return this;
+		}
+		
+		private boolean canTakeAnotherThread()
+		{
+			if (this.maxThreadShareWhileOthersWait >= 1.0)
+			{
+				return true;
+			}
+			
+			int maxThreads = Math.max(1, (int) (Config.Common.MultiThreading.numberOfThreads.get() * this.maxThreadShareWhileOthersWait));
+			if (this.occupiedThreadsRef.get() < maxThreads)
+			{
+				return true;
+			}
+			
+			// the limit only matters while someone else is waiting for a thread
+			for (Executor executor : this.parentTaskPicker.executors)
+			{
+				if (executor != this
+					&& !executor.taskQueue.isEmpty()
+					&& executor.canRun())
+				{
+					return false;
+				}
+			}
+			return true;
+		}
 		
 		
 		public void runTask(@NotNull Runnable command) { this.threadPoolExecutor.execute(command); }
@@ -517,6 +563,7 @@ public class PriorityTaskPicker
 				
 				// Update variables related to task status
 				this.parentTaskPicker.occupiedThreadsRef.getAndDecrement();
+				this.executor.occupiedThreadsRef.getAndDecrement();
 				this.executor.runningTasksRef.getAndDecrement();
 				this.executor.completedTasksRef.getAndIncrement();
 				this.executor.totalRuntimeNanos.addAndGet(timeElapsed);

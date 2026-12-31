@@ -26,6 +26,12 @@ public class QuadTreeTickNodeHolder
 	private final HashSet<QuadNode<LodRenderSection>> nodesToEnable = new HashSet<>();
 	private final HashSet<QuadNode<LodRenderSection>> nodesToDisable = new HashSet<>();
 	private final ArrayList<QuadNode<LodRenderSection>> nodesToEnableDeleteChildrenList = new ArrayList<>();
+	/**
+	 * Nodes at their expected detail level, whether they end up rendering or not. <br>
+	 * A node that can't draw its whole area yet stays hidden behind its parent,
+	 * but still needs its data retrieved so it can replace that parent.
+	 */
+	private final ArrayList<QuadNode<LodRenderSection>> expectedDetailNodes = new ArrayList<>();
 	
 	/** hidden nodes that are missing terrain */
 	private final ArrayList<QuadNode<LodRenderSection>> hiddenNodesForWorldGen = new ArrayList<>();
@@ -56,6 +62,7 @@ public class QuadTreeTickNodeHolder
 		this.nodesToEnable.clear();
 		this.nodesToDisable.clear();
 		this.nodesToEnableDeleteChildrenList.clear();
+		this.expectedDetailNodes.clear();
 		this.hiddenNodesForWorldGen.clear();
 	}
 	
@@ -128,9 +135,8 @@ public class QuadTreeTickNodeHolder
 		}
 	}
 	public ArrayList<QuadNode<LodRenderSection>> getEnableDeleteChildrenNodes() { return this.nodesToEnableDeleteChildrenList; }
-
-
 	// world gen
+	public void addExpectedDetailNode(QuadNode<LodRenderSection> node) { this.expectedDetailNodes.add(node); }
 	public void addHiddenWorldGenNode(QuadNode<LodRenderSection> node) { this.hiddenNodesForWorldGen.add(node); }
 	public ArrayList<QuadNode<LodRenderSection>> getWorldGenNodesNearToFar(DhBlockPos2D centerPos) 
 	{
@@ -138,7 +144,7 @@ public class QuadTreeTickNodeHolder
 		
 		// this 
 		this.nodesForWorldGen.clear();
-		this.nodesForWorldGen.addAll(this.nodesToEnableDeleteChildrenList);
+		this.nodesForWorldGen.addAll(this.expectedDetailNodes);
 		this.nodesForWorldGen.addAll(this.hiddenNodesForWorldGen);
 		this.nodesForWorldGen.sort(this.quadNodeNearComparator);
 		

@@ -22,6 +22,7 @@ package com.seibel.distanthorizons.core.util.threading;
 import com.seibel.distanthorizons.core.api.internal.ClientApi;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
+import com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection;
 import com.seibel.distanthorizons.core.util.LodUtil;
 import com.seibel.distanthorizons.core.util.ThreadUtil;
 import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftSharedWrapper;
@@ -119,7 +120,10 @@ public class ThreadPoolUtil
 		networkCompressionThreadPool = taskPicker.createExecutor("Network Compression");
 		networkClientHandlerThreadPool = ThreadUtil.makeSingleThreadPool("Network Client Handler");
 		fileHandlerThreadPool = taskPicker.createExecutor("IO");
-		renderSectionLoadThreadPool = taskPicker.createExecutor("Render Loader", Thread.NORM_PRIORITY + 1); // higher priority since we want LODs to load in above all else to give the best impression of speed
+		renderSectionLoadThreadPool = taskPicker.createExecutor("Render Loader", Thread.NORM_PRIORITY + 1, ThreadPoolUtil::renderLoaderThreadsCanRun) // higher priority since we want LODs to load in above all else to give the best impression of speed
+			// but not all threads: data updates (world gen, chunk updates near a moving player) keep queuing reloads,
+			// which would otherwise leave world gen and the update propagator without any threads
+			.limitThreadShareWhileOthersWait(0.5);
 		chunkToLodBuilderThreadPool = taskPicker.createExecutor("LOD Builder");
 		updatePropagatorThreadPool = taskPicker.createExecutor("Update Propagator", Thread.NORM_PRIORITY, ThreadPoolUtil::updatePropagatorThreadsCanRun); // the update propagator isn't necessary when moving through the world, so we'll pause it along with the world generator when moving fast
 		worldGenThreadPool = taskPicker.createExecutor("World Gen", Thread.NORM_PRIORITY, ThreadPoolUtil::worldGenThreadsCanRun);
@@ -224,6 +228,18 @@ public class ThreadPoolUtil
 	}
 	
 	
+	
+	/**
+	 * Built render data waits for the render thread to upload it,
+	 * which only uploads for part of each frame.
+	 * Pausing here once that backlog is a pool's worth deep keeps the number of
+	 * waiting staging buffers (and the memory they hold) bounded
+	 * and leaves the threads to the other executors in the meantime.
+	 */
+	public static boolean renderLoaderThreadsCanRun()
+	{
+		return LodRenderSection.getPendingUploadCount() < Config.Common.MultiThreading.numberOfThreads.get();
+	}
 	
 	private static boolean cameraMovingFast()
 	{

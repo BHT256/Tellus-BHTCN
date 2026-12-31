@@ -21,6 +21,7 @@ package com.seibel.distanthorizons.core.render.QuadTree;
 
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTransparency;
+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiDebugWireframeRenderer;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
@@ -51,6 +52,7 @@ import com.seibel.distanthorizons.core.util.threading.PriorityTaskPicker;
 import com.seibel.distanthorizons.core.util.threading.ThreadPoolUtil;
 import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftClientWrapper;
 import com.seibel.distanthorizons.core.wrapperInterfaces.world.IClientLevelWrapper;
+import it.unimi.dsi.fastutil.bytes.ByteArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import org.jetbrains.annotations.Nullable;
 
@@ -59,6 +61,7 @@ import java.awt.*;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -74,6 +77,10 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 	/** the first 4 terrain column counts are for the child positions */
 	private static final int PARENT_COLUMN_COUNT_INDEX = 4;
 	private static final int TERRAIN_COLUMN_COUNT_LENGTH = 5;
+	
+	/** render data built and waiting for the render thread to upload it */
+	private static final AtomicInteger PENDING_UPLOAD_COUNT = new AtomicInteger(0);
+	public static int getPendingUploadCount() { return PENDING_UPLOAD_COUNT.get(); }
 	
 	
 	
@@ -100,6 +107,16 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 	
 	/** this reference is necessary so we can determine what VBO to render */
 	public volatile LodBufferContainer renderBufferContainer;
+	
+	/**
+	 * True when the uploaded render data was built from LOD data covering this section's whole area. <br>
+	 * Sections that haven't been generated yet (or were only partially filled from their children)
+	 * still upload, but with nothing (or only part of the area) to draw. {@link LodQuadTree} uses
+	 * this to keep drawing a neighboring detail level over those areas instead of leaving a hole.
+	 */
+	private volatile boolean renderDataComplete = false;
+	/** set by {@link #getRenderSourceForPos} while building, applied when that build's buffers are uploaded */
+	private boolean builtDataComplete = false;
 	
 	/** how many columns have terrain in the uploaded buffers */
 	private volatile int[] terrainColumnCounts = new int[TERRAIN_COLUMN_COUNT_LENGTH];
@@ -198,6 +215,7 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 							future.complete(null);
 							return;
 						}
+						boolean dataComplete = this.builtDataComplete;
 						
 						// 3 because that's generally the max needed
 						PhantomArrayListCheckout opaqueCheckout = LodQuadBuilder.ARRAY_LIST_POOL.checkoutByteBuffers(3);
@@ -209,24 +227,53 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 						ArrayList<ByteBuffer> transparentBuffers = lodQuadBuilder.makeTransparentVertexBuffers(transparentCheckout);
 						ArrayList<ByteBuffer> withoutSsaoBuffers = lodQuadBuilder.makeWithoutSsaoVertexBuffers(withoutSsaoCheckout);
 						
-						// uploading will primarily happen on the render thread
-						this.uploadToGpuAsync(future, opaqueBuffers, transparentBuffers, withoutSsaoBuffers, lodQuadBuilder.getVertexFormat())
-							// Join is used to prevent queuing up potentially thousands of
-							// upload tasks (each requiring their own staging buffer)
-							// causing an explosion of pooled memory use.
-							// This may slow down loading times slightly,
-							// but in James' testing CPU usage was still quite high
-							// so it shouldn't be a big speed loss for the lower memory cost.
-							.join();
+						// Uploading will primarily happen on the render thread.
+						// This thread doesn't wait for it: the render thread only uploads for part of each frame,
+						// so at low frame rates every loader thread sat waiting here and world generation
+						// and the update propagator got no threads at all.
+						// Queuing up potentially thousands of upload tasks (each requiring their own staging buffer)
+						// is prevented by pausing the render loader instead while too many uploads are waiting,
+						// see ThreadPoolUtil#renderLoaderThreadsCanRun.
+						PENDING_UPLOAD_COUNT.incrementAndGet();
+						CompletableFuture<LodBufferContainer> uploadFuture;
+						try
 						{
+							uploadFuture = this.uploadToGpuAsync(future, opaqueBuffers, transparentBuffers, withoutSsaoBuffers, lodQuadBuilder.getVertexFormat(), dataComplete);
+						}
+						catch (RuntimeException e)
+						{
+							PENDING_UPLOAD_COUNT.decrementAndGet();
+							opaqueCheckout.close();
+							transparentCheckout.close();
+							withoutSsaoCheckout.close();
+							throw e;
+						}
+							
+						uploadFuture.whenComplete((bufferContainer, throwable) ->
+						{
+							PENDING_UPLOAD_COUNT.decrementAndGet();
 							opaqueCheckout.close();
 							transparentCheckout.close();
 							withoutSsaoCheckout.close();
 							
 							// the future is passed in separately (IE not using the local var) 
 							// to prevent any possible race condition null pointers
-							future.complete(null);
-						}
+							if (throwable != null)
+							{
+								future.completeExceptionally(throwable);
+							}
+							else
+							{
+								future.complete(null);
+							}
+							
+							// render loading may have been paused waiting for this upload
+							PriorityTaskPicker.Executor renderLoadExecutor = ThreadPoolUtil.getRenderLoadingExecutor();
+							if (renderLoadExecutor != null)
+							{
+								renderLoadExecutor.wakeUp();
+							}
+						});
 					}
 				}
 				catch (Exception e)
@@ -354,6 +401,10 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 			{
 				this.loadingTerrainColumnCounts = countTerrainColumns(fullDataSource);
 			}
+			if (direction == null)
+			{
+				this.builtDataComplete = coversWholeSection(fullDataSource);
+			}
 
 			ColumnRenderSource columnRenderSource = FullDataToRenderDataTransformer.transformFullDataToRenderSource(fullDataSource, this.clientLevelWrapper, renderDefinition, adjDirection);
 			return columnRenderSource;
@@ -399,6 +450,24 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 		}
 
 		return columnCounts;
+	}
+	/** @return true if every column has LOD data, generated at this detail level or down sampled from finer ones */
+	private static boolean coversWholeSection(@Nullable FullDataSourceV2 fullDataSource)
+	{
+		if (fullDataSource == null || fullDataSource.isEmpty)
+		{
+			return false;
+		}
+		
+		ByteArrayList columnGenerationSteps = fullDataSource.columnGenerationSteps;
+		for (int i = 0; i < columnGenerationSteps.size(); i++)
+		{
+			if (columnGenerationSteps.getByte(i) == EDhApiWorldGenerationStep.EMPTY.value)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 	/** Gets the render source diagonal from a sections position */
 	private ColumnRenderSource getDiagonalRenderSource(ColumnRenderSource thisRenderSource, EDhDirection northOrSouth, EDhDirection eastOrWest, AbstractDhApiRenderDefinition renderDefinition)
@@ -457,7 +526,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 		ArrayList<ByteBuffer> opaqueBuffers,
 		ArrayList<ByteBuffer> transparentBuffers,
 		ArrayList<ByteBuffer> withoutSsaoBuffers,
-		EDhApiTerrainVertexFormat vertexFormat)
+		EDhApiTerrainVertexFormat vertexFormat,
+		boolean dataComplete)
 	{
 		CompletableFuture<LodBufferContainer> uploadFuture = LodBufferContainer.tryMakeAndUploadBuffersAsync(
 			this.pos, this.clientLevelWrapper, 
@@ -465,7 +535,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 			transparentBuffers,
 			withoutSsaoBuffers,
 			vertexFormat);
-		uploadFuture.whenComplete((bufferContainer, e) ->
+		// returning the chained future lets callers act once the new buffers are in place
+		return uploadFuture.whenComplete((bufferContainer, e) ->
 		{
 			try
 			{
@@ -501,6 +572,7 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 				
 				// close the old container
 				LodBufferContainer oldContainer = this.renderBufferContainer;
+				this.renderDataComplete = dataComplete;
 				this.renderBufferContainer = bufferContainer.buffersUploaded ? bufferContainer : null;
 				this.terrainColumnCounts = this.loadingTerrainColumnCounts;
 				if (oldContainer != null)
@@ -516,8 +588,6 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 				LOGGER.error("Unexpected buffer finish exception: ["+finishEx.getMessage()+"]", finishEx);
 			}
 		});
-		
-		return uploadFuture;
 	}
 	
 	//endregion render data uploading
@@ -530,6 +600,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 	//region
 	
 	public boolean canRender() { return this.renderBufferContainer != null; }
+	/** @return true if this section can render and its render data covers its whole area */
+	public boolean canRenderWholeArea() { return this.renderDataComplete && this.canRender(); }
 	/** Returns false if the parent has terrain this section is missing */
 	public boolean coversParentTerrain(LodRenderSection parentSection)
 	{
