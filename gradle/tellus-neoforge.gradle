@@ -55,7 +55,7 @@ def isShadowed = { element, Set<String> overriddenPaths, List<File> sourceDirs -
 }
 
 base {
-	archivesName = "${rootProject.archives_base_name}-neoforge-${minecraftVersion}"
+	archivesName = config.archiveBaseName ?: "${rootProject.archives_base_name}-neoforge-${minecraftVersion}"
 }
 
 tasks.withType(AbstractArchiveTask).configureEach {

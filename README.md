@@ -16,7 +16,7 @@ Server support note: Tellus must be installed on the server, but is not required
 
 ## CN edition (BHT fork)
 
-This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here. This build also ships a Simplified Chinese (`zh_cn`) localization covering every key in `en_us.json`, and documents the attribution and usage rules of the upstream data services in [Attribution and usage limits](#attribution-and-usage-limits).
+This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here. This build also ships a Simplified Chinese (`zh_cn`) localization covering every key in `en_us.json`, and documents the attribution and usage rules of the upstream data services in [Attribution and usage limits](#attribution-and-usage-limits). The GitHub release publishes the jar as `TellusCN-Neoforge-1.21.1-0.8.4.jar` under the tag `tellus-0.8.4-TellusCN`.
 
 By default every data endpoint uses the original upstream Tellus data source. No private mirror or accelerator is built into the jar, so a public build never sends traffic to a private server. An optional personal mirror can be enabled in the config file (or with JVM arguments); it stays off unless explicitly enabled.
 

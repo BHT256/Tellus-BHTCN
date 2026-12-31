@@ -12,7 +12,8 @@ authors="BHT"
 description='''
 Tellus (CN edition) - a China-optimized fork of Tellus, modified by BHT.
 Tellus recreates real-world terrain in Minecraft by generating Earth-scale landscapes from geographic data.
-This CN fork adds configurable mirror endpoints for Mapterhorn, OpenWaters, OSM map tiles, Overture, Nominatim and Open-Meteo, so data can be served through a self-hosted Cloudflare Worker CDN.
+This CN fork keeps the upstream data sources by default, offers opt-in configurable mirror endpoints with automatic upstream fallback, and includes a Simplified Chinese localization.
+Its published jar is named TellusCN-Neoforge-1.21.1-0.8.4.jar; the mod id and display name stay unchanged.
 
 Original Tellus by Yucareux: https://github.com/Yucareux/Tellus
 '''

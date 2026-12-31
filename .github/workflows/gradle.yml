@@ -42,9 +42,9 @@ jobs:
       - name: Upload NeoForge 1.21.1 jar
         uses: actions/upload-artifact@v4
         with:
-          name: tellus-neoforge-1.21.1
+          name: TellusCN-Neoforge-1.21.1
           path: |
-            mc1211-neoforge/build/libs/Tellus-*.jar
+            mc1211-neoforge/build/libs/TellusCN-*.jar
             !mc1211-neoforge/build/libs/*-sources.jar
             !mc1211-neoforge/build/libs/*-unshaded.jar
           if-no-files-found: error
@@ -56,10 +56,49 @@ jobs:
           # The Distant Horizons fork is built outside this repository, so its jars come from their own release.
           DH_RELEASE: distant-horizons-3.5.0-TellusCN
         run: |
-          jars=$(ls mc*/build/libs/Tellus-*.jar | grep -vE -- '-(sources|unshaded|dev-shadow)\.jar$')
+          jars=$(ls mc*/build/libs/Tellus*.jar | grep -vE -- '-(sources|unshaded|dev-shadow)\.jar$')
           # Downloads before the delete, so a missing release leaves the previous dev build in place.
           gh release download "$DH_RELEASE" --pattern '*.jar' --dir "$RUNNER_TEMP/dh"
           gh release delete dev-build --cleanup-tag --yes || true
           gh release create dev-build $jars "$RUNNER_TEMP"/dh/*.jar --prerelease --target "$GITHUB_SHA" \
             --title "Dev build ${GITHUB_SHA::7}" \
             --notes "Built automatically from the latest commit on main. Not a stable release. The DistantHorizons jars are the Tellus fork from the $DH_RELEASE release."
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/tellus-')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download built jar
+        uses: actions/download-artifact@v4
+        with:
+          name: TellusCN-Neoforge-1.21.1
+          path: out
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/TellusCN-Neoforge-*.jar \
+            --title "TellusCN-Neoforge-1.21.1-0.8.4" \
+            --notes "$(cat <<'EOF'
+          TellusCN 0.8.4 for Minecraft 1.21.1 (NeoForge 21.1.238+), based on upstream Tellus v0.8.4. The mod id stays `tellus`.
+
+          - Default data endpoints use the original upstream Tellus sources; no private mirror is built into or contacted by default.
+          - Optional personal mirror: set `tellus.mirror.enabled=true` and `tellus.mirror.baseUrl=<url>` in `config/tellus-cn.properties` (or `-Dtellus.mirror.*`). When the mirror fails, requests fall back to upstream and stay there for the cooldown (default 120 s).
+          - All 12 data endpoints are configurable through `config/tellus-cn.properties` or JVM properties, and the effective endpoints are printed in the startup log.
+          - OISST ocean climate fails fast with a cooldown instead of blocking every ocean block when NOAA PSL is unreachable.
+          - Full Simplified Chinese (`zh_cn`) localization (433 keys) alongside `en_us`, `es_es` and `ja_jp`.
+          - Attribution and usage limits for OSM tiles, Nominatim, Overpass, Overture, ESA WorldCover, ETH canopy height, Open-Meteo and other sources are documented in the repository README and THIRD_PARTY_NOTICES.md.
+
+          Optional companion: Distant Horizons `3.5.0-TellusCN` (`distant-horizons-3.5.0-TellusCN` release).
+          License: LGPL-3.0-only. Full modified source: https://github.com/BHT256/Tellus-BHTCN
+          EOF
+          )"
