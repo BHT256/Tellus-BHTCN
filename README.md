@@ -78,14 +78,14 @@ Source: https://github.com/louis-e/arnis
 
 ## Distant Horizons Integration
 
-Tellus integrates with Distant Horizons (DH) 3.3 or later using API 7.1. When DH is installed, Tellus registers a world-generation override for Tellus worlds, so distant terrain is built using Tellus data and settings instead of generic vanilla sampling.
+Tellus integrates with Distant Horizons (DH) 3.3 or later. The CN fork is built against API 7.4.0 and pairs with the `3.5.0-TellusCN` Distant Horizons fork (`distant-horizons-3.5.0-TellusCN`, artifact `DistantHorizons-Neoforge-3.5.0-TellusCN-1.21.1.jar`); it still accepts older `3.3.1-tellus.1` / `3.3.4-tellus.1` builds for the runtime overrides. When DH is installed, Tellus registers a world-generation override for Tellus worlds, so distant terrain is built using Tellus data and settings instead of generic vanilla sampling.
 
 - **Fast mode**: Tellus provides a custom LOD generator that samples its elevation, land-cover, climate, and water data directly to build distant terrain quickly and consistently with your world settings.
 - **Detailed mode**: Tellus delegates to DH's chunk-based generator for far terrain, which is more accurate but significantly heavier on performance.
 
 Because Tellus worlds are Earth-scale, DH is strongly recommended and is almost essential for comfortable exploration and long-distance views.
 
-The `3.3.1-tellus.1` fork preserves extended-height LODs and Iris compatibility, adds download-aware generation scheduling, and includes DH's 3.3 rendering improvements and 3.3.1 NeoForge translation fix. Use the matching updated Tellus jar with it. See [compatibility and build notes](docs/distant-horizons-3.3.1.md).
+The `3.5.0-TellusCN` fork preserves extended-height LODs and Iris compatibility, adds download-aware generation scheduling, and is rebuilt on DH 3.5.0's rendering and storage changes for Minecraft 1.21.1 NeoForge. The earlier `3.3.1-tellus.1` fork notes remain in [the 3.3.1 integration notes](docs/distant-horizons-3.3.1.md); see [the 3.5.0 notes](docs/distant-horizons-3.5.0.md) for the current fork.
 
 ## Commands
 

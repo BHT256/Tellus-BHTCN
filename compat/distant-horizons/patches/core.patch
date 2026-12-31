@@ -1,5 +1,5 @@
 diff --git a/api/src/main/java/com/seibel/distanthorizons/api/interfaces/override/worldGenerator/IDhApiWorldGenerator.java b/api/src/main/java/com/seibel/distanthorizons/api/interfaces/override/worldGenerator/IDhApiWorldGenerator.java
-index e7e095447..9907cb795 100644
+index 39ed31c0b..4074f73f4 100644
 --- a/api/src/main/java/com/seibel/distanthorizons/api/interfaces/override/worldGenerator/IDhApiWorldGenerator.java
 +++ b/api/src/main/java/com/seibel/distanthorizons/api/interfaces/override/worldGenerator/IDhApiWorldGenerator.java
 @@ -62,6 +62,25 @@ public interface IDhApiWorldGenerator extends Closeable, IDhApiOverrideable
@@ -29,23 +29,23 @@ index e7e095447..9907cb795 100644
  	/** 
  	 * Used if {@link #getReturnType()} returns {@link EDhApiWorldGeneratorReturnType#API_CHUNKS} or {@link EDhApiWorldGeneratorReturnType#API_DATA_SOURCES}. <Br> 
 diff --git a/api/src/main/java/com/seibel/distanthorizons/coreapi/ModInfo.java b/api/src/main/java/com/seibel/distanthorizons/coreapi/ModInfo.java
-index 1de5c5059..99b024619 100644
+index 33ae87a87..078274e64 100644
 --- a/api/src/main/java/com/seibel/distanthorizons/coreapi/ModInfo.java
 +++ b/api/src/main/java/com/seibel/distanthorizons/coreapi/ModInfo.java
 @@ -43,7 +43,7 @@ public final class ModInfo
  	public static final String NAME = "DistantHorizons";
  	/** Human-readable version of NAME */
  	public static final String READABLE_NAME = "Distant Horizons";
--	public static final String VERSION = "3.3.1";
-+	public static final String VERSION = "3.3.1-tellus.1";
+-	public static final String VERSION = "3.5.0";
++	public static final String VERSION = "3.5.0-TellusCN";
  	/** Returns true if the current build is an unstable developer build, false otherwise. */
  	public static final boolean IS_DEV_BUILD = VERSION.toLowerCase().contains("dev");
  	
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/config/Config.java b/core/src/main/java/com/seibel/distanthorizons/core/config/Config.java
-index 80df95fb8..265d81c6d 100644
+index 54eddccad..b80657250 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/config/Config.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/config/Config.java
-@@ -973,7 +973,7 @@ public class Config
+@@ -1034,7 +1034,7 @@ public class Config
  				public static ConfigUIComment autoUpdaterHeader = new ConfigUIComment.Builder().setParentConfigClass(AutoUpdater.class).build();
  				
  				public static ConfigEntry<Boolean> enableAutoUpdater = new ConfigEntry.Builder<Boolean>()
@@ -54,6 +54,22 @@ index 80df95fb8..265d81c6d 100644
  					.comment(""
  						+ "Automatically check for updates on game launch? \n"
  						+ "")
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/config/types/ConfigEntry.java b/core/src/main/java/com/seibel/distanthorizons/core/config/types/ConfigEntry.java
+index bdcc05d7b..b99214157 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/config/types/ConfigEntry.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/config/types/ConfigEntry.java
+@@ -145,6 +145,11 @@ public class ConfigEntry<T> extends AbstractConfigBase<T>
+ 	//===============//
+ 	//region
+ 	
++	/**
++	 * Pre 3.3.2 signature, kept for mods that call it reflectively
++	 * (Tellus 0.8.3 builds made for the 3.3.1 fork).
++	 */
++	public void setApiValue(T newApiValue) { this.setApiValue(newApiValue, null); }
+ 	public void setApiValue(T newApiValue, String apiUser) { this.setApiValue(newApiValue, apiUser, true);  } 
+ 	public void setApiValueWithoutFiringEvents(T newApiValue, String apiUser) { this.setApiValue(newApiValue, apiUser, false);  }
+ 	private void setApiValue(T newApiValue, String apiUser, boolean fireEvents)
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV1.java b/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV1.java
 index ff63b7d24..ac3044eed 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV1.java
@@ -91,10 +107,10 @@ index ff63b7d24..ac3044eed 100644
  			}
  		}
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV2.java b/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV2.java
-index 4bb1f2247..5ee1b6f11 100644
+index aaeacef24..095f2ce2a 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV2.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/dataObjects/fullData/sources/FullDataSourceV2.java
-@@ -1123,20 +1123,6 @@ public class FullDataSourceV2
+@@ -1107,20 +1107,6 @@ public class FullDataSourceV2
  				int inputIndex = relativePosToIndex(inputX, inputZ);
  				
  				
@@ -107,7 +123,7 @@ index 4bb1f2247..5ee1b6f11 100644
 -				
 -				
 -				// world compression //
--				byte worldCompressionMode = inputDataSource.columnWorldCompressionMode.getByte(recipientIndex);
+-				byte worldCompressionMode = inputDataSource.columnWorldCompressionMode.getByte(inputIndex);
 -				this.columnWorldCompressionMode.set(recipientIndex, worldCompressionMode);
 -				
 -				
@@ -115,7 +131,7 @@ index 4bb1f2247..5ee1b6f11 100644
  				// data points //
  				
  				// check if this column should be downsampled
-@@ -1160,12 +1146,19 @@ public class FullDataSourceV2
+@@ -1144,9 +1130,17 @@ public class FullDataSourceV2
  				
  				if (downSampleColumn)
  				{
@@ -134,15 +150,12 @@ index 4bb1f2247..5ee1b6f11 100644
 +					// leaves child data pointing at storage that the parent later releases.
  					this.dataPoints[recipientIndex].clear();
  					this.dataPoints[recipientIndex].addAll(inputDataArray);
--					
- 					this.remapDataColumn(recipientIndex, remappedIds);
  					
- 					if (RUN_DATA_ORDER_VALIDATION)
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/file/fullDatafile/GeneratedFullDataSourceProvider.java b/core/src/main/java/com/seibel/distanthorizons/core/file/fullDatafile/GeneratedFullDataSourceProvider.java
-index bea6ef1aa..20360447c 100644
+index ac17ea05c..6ffef454c 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/file/fullDatafile/GeneratedFullDataSourceProvider.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/file/fullDatafile/GeneratedFullDataSourceProvider.java
-@@ -400,7 +400,7 @@ public class GeneratedFullDataSourceProvider extends FullDataSourceProviderV2 im
+@@ -407,7 +407,7 @@ public class GeneratedFullDataSourceProvider extends FullDataSourceProviderV2 im
  						byte genStepByte = columnGenStepArray.getByte(i);
  						if (genStepByte == EDhApiWorldGenerationStep.EMPTY.value
  							|| genStepByte == EDhApiWorldGenerationStep.DOWN_SAMPLED.value
@@ -152,10 +165,10 @@ index bea6ef1aa..20360447c 100644
  							positionFullyGenerated = false;
  							break;
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueue.java b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueue.java
-index a1150d7f0..d79c079e4 100644
+index b940273e9..84a598d07 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueue.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueue.java
-@@ -86,8 +86,8 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+@@ -87,8 +87,8 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  	 * and doesn't generally come up in normal gameplay.
  	 */
  	private final ExecutorService queueingThread = ThreadUtil.makeSingleThreadPool("World Gen Queue");
@@ -166,7 +179,7 @@ index a1150d7f0..d79c079e4 100644
  		
  	/** just used for rendering to the F3 menu */
  	private long estimatedRemainingChunkCount = 0;
-@@ -292,22 +292,9 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+@@ -293,22 +293,9 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  		}
  		
  		
@@ -192,7 +205,7 @@ index a1150d7f0..d79c079e4 100644
  		if (closestTaskPair == null)
  		{
  			// the waitingTasks was modified while this check was running
-@@ -316,10 +303,14 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+@@ -317,10 +304,14 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  		DataSourceRetrievalTask closestTask = closestTaskPair.task;
  		
  		// remove the task we found, we are going to start it and don't want to run it multiple times
@@ -208,8 +221,8 @@ index a1150d7f0..d79c079e4 100644
 +			&& this.canGenerateDetailLevel(DhSectionPos.getDetailLevel(closestTask.pos)))
  		{
  			// detail level is correct for generation, start generation
- 			
-@@ -381,13 +372,24 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+ 				
+@@ -382,13 +373,24 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  		//	"World gen task started that isn't within the range that the generator can create.");
  		
  		long generationStartMsTime = System.currentTimeMillis();
@@ -236,8 +249,8 @@ index a1150d7f0..d79c079e4 100644
  			double timePerChunk = (double)totalGenTimeInMs / (double)chunkCount;
  			this.rollingAverageChunkGenTimeInMs.add(timePerChunk);
  		});
-@@ -414,7 +416,10 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
- 					boolean taskRemoved = this.inProgressGenTasksByLodPos.remove(taskPos, worldGenTask);
+@@ -418,7 +420,10 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+ 					
  					LodUtil.assertTrue(taskRemoved, "Unable to find in progress generator task with position ["+DhSectionPos.toString(taskPos)+"]");
  					
 -					worldGenTask.future.complete(DataSourceRetrievalResult.CreateSuccess(taskPos, fullDataSource));
@@ -248,7 +261,7 @@ index a1150d7f0..d79c079e4 100644
  				}
  			}
  			catch (Exception e)
-@@ -424,6 +429,8 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+@@ -428,6 +433,8 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  			}
  			finally
  			{
@@ -256,8 +269,8 @@ index a1150d7f0..d79c079e4 100644
 +				this.inProgressGenTasksByLodPos.remove(taskPos, worldGenTask);
  				this.tryQueueNewWorldGenRequestsAsync();
  			}
- 			
-@@ -591,15 +598,26 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+ 				
+@@ -613,15 +620,26 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  		// apply to parents up to the top of the tree
  		pooledDataSource.applyToParent = DhSectionPos.getDetailLevel(pooledDataSource.getPos()) < FullDataSourceProviderV2.ROOT_SECTION_DETAIL_LEVEL;
  		
@@ -293,7 +306,7 @@ index a1150d7f0..d79c079e4 100644
  		
  		
  		lodGenFuture.exceptionally((throwable) ->
-@@ -791,27 +809,4 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
+@@ -813,27 +831,4 @@ public class WorldGenerationQueue implements IFullDataSourceRetrievalQueue, IDeb
  	
  	
  	
@@ -321,8 +334,75 @@ index a1150d7f0..d79c079e4 100644
 -	
 -	
  }
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java
+new file mode 100644
+index 000000000..cb0847326
+--- /dev/null
++++ b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java
+@@ -0,0 +1,61 @@
++package com.seibel.distanthorizons.core.generation.queues;
++
++import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
++import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
++import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
++import com.seibel.distanthorizons.core.pos.DhSectionPos;
++import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPos2D;
++
++/** Selects work without allocating a distance wrapper for every queued request. */
++final class WorldGenerationTaskSelector
++{
++	static Selection findClosest(Iterable<DataSourceRetrievalTask> tasks,
++		IDhApiWorldGenerator generator, DhBlockPos2D target)
++	{
++		DataSourceRetrievalTask closest = null;
++		long closestDistance = Long.MAX_VALUE;
++		byte closestAvailability = IDhApiWorldGenerator.GENERATION_WAIT;
++		for (DataSourceRetrievalTask task : tasks)
++		{
++			if (task.future.isDone()) { continue; }
++			byte sectionDetail = DhSectionPos.getDetailLevel(task.pos);
++			long distance = Math.max(
++				Math.abs((long) DhSectionPos.getCenterBlockPosX(task.pos) - target.x),
++				Math.abs((long) DhSectionPos.getCenterBlockPosZ(task.pos) - target.z)) / sectionDetail;
++			if (closest != null && distance >= closestDistance) { continue; }
++			byte dataDetail = (byte) (sectionDetail - DhSectionPos.SECTION_MINIMUM_DETAIL_LEVEL);
++			byte availability;
++			if (dataDetail > generator.getLargestDataDetailLevel())
++			{
++				availability = IDhApiWorldGenerator.GENERATION_SPLIT;
++			}
++			else
++			{
++				byte targetDetail = generator.getReturnType() == EDhApiWorldGeneratorReturnType.API_DATA_SOURCES
++					? dataDetail : task.requestDetailLevel;
++				availability = generator.getGenerationAvailability(
++					DhSectionPos.getMinCornerBlockX(task.pos) >> 4,
++					DhSectionPos.getMinCornerBlockZ(task.pos) >> 4, task.widthInChunks, targetDetail);
++			}
++			if (availability == IDhApiWorldGenerator.GENERATION_SPLIT
++				&& sectionDetail <= DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL) { continue; }
++			if (availability != IDhApiWorldGenerator.GENERATION_READY
++				&& availability != IDhApiWorldGenerator.GENERATION_SPLIT) { continue; }
++			closest = task;
++			closestDistance = distance;
++			closestAvailability = availability;
++		}
++		return closest == null ? null : new Selection(closest, closestAvailability);
++	}
++
++	static final class Selection
++	{
++		final DataSourceRetrievalTask task;
++		final byte availability;
++		Selection(DataSourceRetrievalTask task, byte availability)
++		{
++			this.task = task;
++			this.availability = availability;
++		}
++	}
++}
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/jar/updater/SelfUpdater.java b/core/src/main/java/com/seibel/distanthorizons/core/jar/updater/SelfUpdater.java
-index e3a3cc0b1..f455d3021 100644
+index d74161022..f927c2593 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/jar/updater/SelfUpdater.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/jar/updater/SelfUpdater.java
 @@ -75,7 +75,7 @@ public class SelfUpdater
@@ -330,39 +410,794 @@ index e3a3cc0b1..f455d3021 100644
  	public static boolean onStart()
  	{
 -		if (!Config.Client.Advanced.AutoUpdater.enableAutoUpdater.get())
-+		if (ModInfo.VERSION.contains("tellus") || !Config.Client.Advanced.AutoUpdater.enableAutoUpdater.get())
++		if (ModInfo.VERSION.toLowerCase().contains("tellus") || !Config.Client.Advanced.AutoUpdater.enableAutoUpdater.get())
  		{
  			LOGGER.info("Distant Horizons auto update disabled.");
  			return false;
-diff --git a/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java b/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
-index 525076f5c..01ab5821f 100644
---- a/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
-+++ b/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
-@@ -61,6 +61,8 @@ public class FullDataSourceV2DTO
- 	public static class DATA_FORMAT
- 	{
- 		public static final int V1_NO_ADJACENT_DATA = 1;
-+		/** Written by the previous Tellus height fork; its payload uses the V2 encoding. */
-+		public static final int V3_TELLUS_TALL_Y = 3;
- 		public static final int V2_LATEST = 2;
- 	}
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/render/CameraZoom.java b/core/src/main/java/com/seibel/distanthorizons/core/render/CameraZoom.java
+index 94b3d996b..6f89afe3f 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/render/CameraZoom.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/render/CameraZoom.java
+@@ -15,6 +15,8 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccess
+ import com.seibel.distanthorizons.core.wrapperInterfaces.world.IClientLevelWrapper;
+ import com.seibel.distanthorizons.coreapi.util.MathUtil;
+ 
++import java.util.concurrent.TimeUnit;
++
+ /**
+  * Describes how far the camera is currently zoomed in
+  * and which area of the world is visible through it.
+@@ -37,6 +39,14 @@ public class CameraZoom
+ 	 * @see CameraZoom#coneTanHalfAngle
+ 	 */
+ 	private static final double ZOOM_CONE_PADDING_MULTIPLIER = 1.5;
++	/**
++	 * How long the camera has to stay zoomed in before LOD detail follows it. <br>
++	 * MC 26.3 starts the camera's FOV multiplier at 0 on the first world join after launch,
++	 * so the first frames look like an 8-16x zoom. Reacting to that queued a cone of
++	 * full detail LODs out to the render distance, which could take several minutes to generate.
++	 * A spyglass or zoom key is held much longer than this.
++	 */
++	private static final long ZOOM_ACTIVATION_DELAY_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
  	
-@@ -200,10 +202,11 @@ public class FullDataSourceV2DTO
- 	{
- 		// format validation //
- 		
--		if (this.dataFormatVersion != DATA_FORMAT.V1_NO_ADJACENT_DATA 
--			&& this.dataFormatVersion != DATA_FORMAT.V2_LATEST)
-+		if (this.dataFormatVersion != DATA_FORMAT.V1_NO_ADJACENT_DATA
-+			&& this.dataFormatVersion != DATA_FORMAT.V2_LATEST
-+			&& this.dataFormatVersion != DATA_FORMAT.V3_TELLUS_TALL_Y)
+ 	
+ 	public static final CameraZoom INSTANCE = CameraZoom.createNotZoomed();
+@@ -62,6 +72,9 @@ public class CameraZoom
+ 	/** the camera's look direction projected onto the XZ plane, normalized */
+ 	public double lookDirectionZ;
+ 	
++	/** when the camera started looking zoomed in, -1 if it isn't */
++	private long zoomStartNanos = -1;
++	
+ 	/** how far along the look direction the zoomed camera can see the level */
+ 	public double maxViewDistanceInBlocks;
+ 
+@@ -73,6 +86,7 @@ public class CameraZoom
+ 	
+ 	
+ 	
++	
+ 	//==============//
+ 	// constructors //
+ 	//==============//
+@@ -115,7 +129,7 @@ public class CameraZoom
+ 		if (!Config.Client.Advanced.Graphics.Quality.increaseQualityWhenZoomedIn.get())
  		{
--			throw new IllegalStateException("Data source population only supports formats: ["+DATA_FORMAT.V1_NO_ADJACENT_DATA +","+DATA_FORMAT.V2_LATEST +"], data format found: ["+this.dataFormatVersion+"].");
-+			throw new IllegalStateException("Data source population only supports formats: ["+DATA_FORMAT.V1_NO_ADJACENT_DATA+","+DATA_FORMAT.V2_LATEST+","+DATA_FORMAT.V3_TELLUS_TALL_Y+"], data format found: ["+this.dataFormatVersion+"].");
+ 			// zoom quality disabled
+-			this.set(CameraZoom.NOT_ZOOMED);
++			this.setNotZoomed();
+ 			return;
  		}
  		
- 		if (direction != null
-@@ -336,7 +339,14 @@ public class FullDataSourceV2DTO
+@@ -123,7 +137,7 @@ public class CameraZoom
+ 		DhApiMat4f projectionMatrix = renderState.mcProjectionMatrix;
+ 		if (projectionMatrix == null)
+ 		{
+-			this.set(CameraZoom.NOT_ZOOMED);
++			this.setNotZoomed();
+ 			return;
+ 		}
+ 		
+@@ -134,7 +148,7 @@ public class CameraZoom
+ 			projectionMatrix = renderState.mcModelViewMatrix;
+ 			if (projectionMatrix == null)
+ 			{
+-				this.set(CameraZoom.NOT_ZOOMED);
++				this.setNotZoomed();
+ 				return;
+ 			}
+ 		}
+@@ -157,7 +171,7 @@ public class CameraZoom
+ 			// ignores minor FOV reductions (IE vanilla FOV effects), 
+ 			// FOV increases (IE sprinting), 
+ 			// and non-perspective projections (IE shadow map rendering)
+-			this.set(CameraZoom.NOT_ZOOMED);
++			this.setNotZoomed();
+ 			return;
+ 		}
+ 		
+@@ -174,7 +188,7 @@ public class CameraZoom
+ 		{
+ 			// looking almost straight up or down,
+ 			// no horizontal direction is being zoomed at
+-			this.set(CameraZoom.NOT_ZOOMED);
++			this.setNotZoomed();
+ 			return;
+ 		}
+ 		
+@@ -189,7 +203,7 @@ public class CameraZoom
+ 		if (clientLevelWrapper == null)
+ 		{
+ 			// no level is loaded
+-			this.set(CameraZoom.NOT_ZOOMED);
++			this.setNotZoomed();
+ 			return;
+ 		}
+ 		int levelMinY = clientLevelWrapper.getMinHeight();
+@@ -214,12 +228,30 @@ public class CameraZoom
+ 		}
+ 
+ 		
++		// only follow zooms that are held,
++		// brief FOV dips (IE the first frames after joining a world) shouldn't change LOD detail
++		long nowNanos = System.nanoTime();
++		if (this.zoomStartNanos == -1)
++		{
++			this.zoomStartNanos = nowNanos;
++		}
++		if (nowNanos - this.zoomStartNanos < ZOOM_ACTIVATION_DELAY_NANOS)
++		{
++			this.set(CameraZoom.NOT_ZOOMED);
++			return;
++		}
++		
+ 		this.set(
+ 			magnification, coneTanHalfAngle,
+ 			lookAtVector.x / lookLengthXZ, lookAtVector.z / lookLengthXZ,
+ 			maxViewDistanceInBlocks);
+ 	}
+ 	
++	private void setNotZoomed()
++	{
++		this.zoomStartNanos = -1;
++		this.set(CameraZoom.NOT_ZOOMED);
++	}
+ 	private void set(CameraZoom that)
+ 	{
+ 		this.set(that.magnification, that.coneTanHalfAngle, that.lookDirectionX, that.lookDirectionZ, that.maxViewDistanceInBlocks);
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodQuadTree.java b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodQuadTree.java
+index 6b2cc0b53..722547d38 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodQuadTree.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodQuadTree.java
+@@ -78,6 +78,8 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 	
+ 	private static final DebugWireframeHandler DEBUG_RENDERER = SingletonInjector.INSTANCE.get(DebugWireframeHandler.class);
+ 	
++	/** how often generation positions the tree no longer wants are dropped */
++	private static final long GENERATION_PRUNE_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
+ 	
+ 	
+ 	public final int blockRenderDistanceDiameter;
+@@ -137,6 +139,15 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 	/** the {@link DhSectionPos} that need to be retrieved/generated */
+ 	private final Set<Long> missingGenerationPosSet = Collections.newSetFromMap(new ConcurrentHashMap<>()); // concurrency is annoying but required due to needing to add/remove items in the world gen future
+ 	private final Set<Long> queuedGenerationPosSet = Collections.newSetFromMap(new ConcurrentHashMap<>());
++	/**
++	 * Generation positions dropped from {@link LodQuadTree#missingGenerationPosSet} because the tree
++	 * stopped wanting that detail there (IE a camera zoom ended or the player moved away). <br>
++	 * If one of them is wanted again its node has to look for missing positions again.
++	 */
++	private final Set<Long> prunedGenerationPosSet = Collections.newSetFromMap(new ConcurrentHashMap<>());
++	/** generation positions created by splitting a task -> the position the tree originally asked for */
++	private final ConcurrentHashMap<Long, Long> splitGenerationRootByPos = new ConcurrentHashMap<>();
++	private long lastGenerationPruneNanos = 0L;
+ 	/** cached array to prevent having to re-allocate it each tick */
+ 	private final ArrayList<Long> sortedMissingPosList = new ArrayList<>();
+ 	
+@@ -292,6 +303,8 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 					// it contains
+ 					this.missingGenerationPosSet.removeIf((Long genPos) -> DhSectionPos.contains(renderSection.pos, genPos));
+ 					this.queuedGenerationPosSet.removeIf((Long genPos) -> DhSectionPos.contains(renderSection.pos, genPos));
++					this.prunedGenerationPosSet.removeIf((Long genPos) -> DhSectionPos.contains(renderSection.pos, genPos));
++					this.splitGenerationRootByPos.keySet().removeIf((Long genPos) -> DhSectionPos.contains(renderSection.pos, genPos));
+ 					
+ 					renderSection.close();
+ 				}
+@@ -480,6 +493,8 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		//===================//
+ 		//region
+ 		
++		this.pruneUnwantedGenerationPositions(playerPos);
++		
+ 		// queue full data retrieval (world gen) requests if needed
+ 		if (this.threadPoolCanAcceptWorldGenTasks()
+ 			&& this.fullDataSourceProvider.canQueueRetrievalNow()
+@@ -539,6 +554,9 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 							// Stop here so the next tick restarts this thread with a new snapshot of the world gen nodes,
+ 							// otherwise sections that become renderable while the queue stays busy
+ 							// are never checked for missing generation and stay as holes.
++							// Restarting from the next tree tick also means the sections and player position
++							// are the ones of that moment, otherwise a moving player keeps getting LODs
++							// queued around where they used to be.
+ 							break;
+ 						}
+ 					}
+@@ -723,8 +741,10 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		}
+ 		else
+ 		{
++			// A section that hasn't been generated yet uploads an empty mesh,
++			// so only a section with data for its whole area can stand in for its children.
+ 			boolean nodeCanRender = quadNode.value != null
+-									&& quadNode.value.canRender();
++									&& quadNode.value.canRenderWholeArea();
+ 			if (nodeCanRender)
+ 			{
+ 				// not all children are ready yet, this one should be rendered instead
+@@ -776,25 +796,81 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 			return true;
+ 		}
+ 		
+-		if (quadNode.value != null 
+-			&& quadNode.value.canRender())
++		// retrieve this section's data even if it can't render yet or stays hidden below,
++		// otherwise a parent drawn in its place would never be replaced
++		this.tickNodeHolder.addExpectedDetailNode(quadNode);
++		if (!this.prunedGenerationPosSet.isEmpty()
++			&& this.prunedGenerationPosSet.remove(quadNode.sectionPos)
++			&& quadNode.value != null)
++		{
++			// this section's generation was dropped while the tree didn't want it,
++			// look for its missing positions again
++			quadNode.value.queuedMissingSectionsForRetrieval = false;
++		}
++		
++		LodRenderSection renderSection = quadNode.value;
++		boolean canRender = (renderSection != null && renderSection.canRender());
++		if (canRender)
+ 		{
+-			if (!this.tickNodeHolder.getEnabledNodes().contains(parentNode))
++			if (this.tickNodeHolder.getEnabledNodes().contains(parentNode))
++			{
++				this.tickNodeHolder.addDisableNode(quadNode);
++				return false;
++			}
++			
++			if (renderSection.canRenderWholeArea())
+ 			{
+ 				this.tickNodeHolder.addEnableDeleteChildrenNode(quadNode);
+ 				return true;
+ 			}
+-			else
++		}
++		
++		// This section isn't loaded or generated yet (or only partly).
++		// When moving away from an area its finer children are often still loaded,
++		// keep drawing them until this section can replace them.
++		if (this.tryRenderChildrenInstead(quadNode))
++		{
++			this.tickNodeHolder.addDisableNode(quadNode);
++			return true;
++		}
++		
++		if (canRender)
++		{
++			// Draw what this section has, but report it as incomplete
++			// so a parent that can draw the whole area is used instead.
++			this.tickNodeHolder.addEnableDeleteChildrenNode(quadNode);
++		}
++		else
++		{
++			this.tickNodeHolder.addDisableNode(quadNode);
++		}
++		return false;
++	}
++	
++	/**
++	 * Renders a node's direct children in its place.
++	 * @return false (and changes nothing) unless every child can draw its whole area
++	 */
++	private boolean tryRenderChildrenInstead(@NotNull QuadNode<LodRenderSection> quadNode)
++	{
++		for (int i = 0; i < 4; i++)
++		{
++			QuadNode<LodRenderSection> childNode = quadNode.getChildByIndex(i);
++			if (childNode == null
++				|| childNode.value == null
++				|| !childNode.value.canRenderWholeArea())
+ 			{
+-				this.tickNodeHolder.addDisableNode(quadNode);
+ 				return false;
+ 			}
+ 		}
+-		else
++		
++		for (int i = 0; i < 4; i++)
+ 		{
+-			this.tickNodeHolder.addDisableNode(quadNode);
+-			return false;
++			QuadNode<LodRenderSection> childNode = quadNode.getChildByIndex(i);
++			this.tickNodeHolder.addEnableNode(childNode);
++			this.recursivelyDisableChildNodes(childNode);
+ 		}
++		return true;
+ 	}
+ 	
+ 	
+@@ -840,6 +916,15 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 	//=====================//
+ 	//region
+ 	
++	/**
++	 * How many render loads may wait in the render loader's queue. <br>
++	 * The rest wait here, so each tick can hand out the most important ones first.
++	 * Otherwise a backlog of reloads (data keeps changing while the player flies over newly generated areas)
++	 * holds up the LODs in front of the player behind distant ones,
++	 * and keeps world gen from being queued at all (see {@link #threadPoolCanAcceptWorldGenTasks()}).
++	 */
++	private static int getMaxQueuedRenderLoadCount() { return Config.Common.MultiThreading.numberOfThreads.get() * 4; }
++	
+ 	private void reloadQueuedSections()
+ 	{
+ 		Long pos;
+@@ -872,6 +957,11 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		}
+ 		this.sectionsToReload.addAll(positionsToRequeue);
+ 	}
++	/**
++	 * Starts loads (sections that haven't rendered yet) and reloads (sections whose data changed),
++	 * most important first: sections that are drawn or wanted at their own detail level come before
++	 * sections only kept to stand in for their children.
++	 */
+ 	private void loadQueuedSections(DhBlockPos2D playerPos, HashSet<LodRenderSection> nodesNeedingLoading)
+ 	{
+ 		PriorityTaskPicker.Executor executor = ThreadPoolUtil.getRenderLoadingExecutor();
+@@ -884,8 +974,18 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		CameraZoom zoom = CameraZoom.INSTANCE.copy();
+ 		boolean zoomedIn = (zoom.magnification > CameraZoom.NOT_ZOOMED_MAGNIFICATION);
+ 		
+-		ArrayList<LodRenderSection> loadSectionList = new ArrayList<>(nodesNeedingLoading);
+-		loadSectionList.sort((LodRenderSection a, LodRenderSection b) ->
++		ArrayList<LodRenderSection> wantedList = new ArrayList<>();
++		ArrayList<LodRenderSection> standInList = new ArrayList<>();
++		for (LodRenderSection renderSection : nodesNeedingLoading)
++		{
++			if (!renderSection.gpuUploadInProgress()
++				&& !renderSection.gpuUploadComplete())
++			{
++				(this.isWantedAtOwnDetailLevel(playerPos, renderSection) ? wantedList : standInList).add(renderSection);
++			}
++		}
++		
++		Comparator<LodRenderSection> priority = (LodRenderSection a, LodRenderSection b) ->
+ 		{
+ 			int aCenterBlockPosX = DhSectionPos.getCenterBlockPosX(a.pos);
+ 			int aCenterBlockPosZ = DhSectionPos.getCenterBlockPosZ(a.pos);
+@@ -955,27 +1055,52 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 			double aBlockDistance = playerPos.dist(aCenterBlockPosX, aCenterBlockPosZ);
+ 			double bBlockDistance = playerPos.dist(bCenterBlockPosX, bCenterBlockPosZ);
+ 			return Double.compare(aBlockDistance, bBlockDistance); // smaller numbers first
+-		});
++		};
++		wantedList.sort(priority);
++		standInList.sort(priority);
+ 		
+-		// only hand out what the threads can start before the next tick
++		// only hand out what the threads can start before the next tick,
++		// and leave room in the queue so the most important loads aren't stuck behind a backlog
+ 		int completedCount = executor.getCompletedTaskCount();
+ 		int maxLoadingCount = executor.getPoolSize() + (completedCount - this.lastCompletedRenderLoadCount);
+ 		this.lastCompletedRenderLoadCount = completedCount;
+ 		
+ 		int loadingCount = executor.getQueueSize() + executor.getRunningTaskCount();
+-		int queuedCount = 0;
+-		for (int i = 0; i < loadSectionList.size() && loadingCount + queuedCount < maxLoadingCount; i++)
++		int remainingLoadCount = Math.max(0, Math.min(
++			maxLoadingCount - loadingCount,
++			getMaxQueuedRenderLoadCount() - executor.getQueueSize()));
++		
++		int startableLoadCount = remainingLoadCount;
++		remainingLoadCount = startRenderLoads(wantedList, remainingLoadCount);
++		remainingLoadCount = startRenderLoads(standInList, remainingLoadCount);
++		int queuedCount = startableLoadCount - remainingLoadCount;
++		
++		int totalLoadCount = wantedList.size() + standInList.size();
++		this.waitingRenderLoadCount = (totalLoadCount - queuedCount) + this.tickNodeHolder.getWaitingForParentCount();
++	}
++	/** @return true if the section is drawn or would be drawn at its own detail level once it can render */
++	private boolean isWantedAtOwnDetailLevel(DhBlockPos2D playerPos, LodRenderSection renderSection)
++	{
++		if (renderSection.getRenderingEnabled())
++		{
++			return true;
++		}
++		
++		byte expectedDetailLevel = this.calcExpectedSectionDetailLevel(playerPos, renderSection.pos);
++		return DhSectionPos.getDetailLevel(renderSection.pos) <= expectedDetailLevel;
++	}
++	/** @return how many more loads can be started */
++	private static int startRenderLoads(ArrayList<LodRenderSection> renderSectionList, int remainingLoadCount)
++	{
++		for (int i = 0; i < renderSectionList.size() && remainingLoadCount > 0; i++)
+ 		{
+-			LodRenderSection renderSection = loadSectionList.get(i);
+-			if (!renderSection.gpuUploadInProgress() 
+-				&& !renderSection.gpuUploadComplete()
+-				&& renderSection.uploadRenderDataToGpuAsync())
++			LodRenderSection renderSection = renderSectionList.get(i);
++			if (renderSection.uploadRenderDataToGpuAsync())
+ 			{
+-				queuedCount++;
++				remainingLoadCount--;
+ 			}
+ 		}
+-		
+-		this.waitingRenderLoadCount = (loadSectionList.size() - queuedCount) + this.tickNodeHolder.getWaitingForParentCount();
++		return remainingLoadCount;
+ 	}
+ 	
+ 	//endregion
+@@ -1015,6 +1140,11 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 			}
+ 			
+ 			long missingPos = this.sortedMissingPosList.get(i);
++			if (!this.missingGenerationPosSet.contains(missingPos))
++			{
++				// dropped since the list was sorted
++				continue;
++			}
+ 			
+ 			// is this position within acceptable generator range?
+ 			if (!this.fullDataSourceProvider.isRetrievalAllowed(missingPos))
+@@ -1045,11 +1175,20 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 					
+ 					if (result.state == ERetrievalResultState.REQUIRES_SPLITTING)
+ 					{
++						long requestedPos = this.splitGenerationRootByPos.getOrDefault(missingPos, missingPos);
+ 						DhSectionPos.forEachChild(missingPos, (long childPos) ->
+ 						{
++							this.splitGenerationRootByPos.put(childPos, requestedPos);
+ 							this.tryQueuePosForRetrieval(childPos);
++							if (!this.missingGenerationPosSet.contains(childPos)
++								&& !this.queuedGenerationPosSet.contains(childPos))
++							{
++								// already generated
++								this.splitGenerationRootByPos.remove(childPos);
++							}
+ 						});
+ 					}
++					this.splitGenerationRootByPos.remove(missingPos);
+ 				});
+ 			}
+ 		}
+@@ -1123,6 +1262,8 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		// correct sized generator tasks
+ 		this.missingGenerationPosSet.clear();
+ 		this.queuedGenerationPosSet.clear();
++		this.prunedGenerationPosSet.clear();
++		this.splitGenerationRootByPos.clear();
+ 		
+ 		// don't allow regeneration until the next world gen tick
+ 		// this is done to prevent queuing chunks if there are still
+@@ -1163,6 +1304,61 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 		}
+ 	}
+ 	
++	/**
++	 * Drops generation positions that are finer than the tree currently wants at their location,
++	 * IE after a camera zoom ended or the player moved away. <br>
++	 * Missing positions used to stay queued until they were generated, so a brief zoom
++	 * could leave thousands of full detail LODs to generate that nothing would render.
++	 */
++	private void pruneUnwantedGenerationPositions(DhBlockPos2D playerPos)
++	{
++		long nowNanos = System.nanoTime();
++		if (nowNanos - this.lastGenerationPruneNanos < GENERATION_PRUNE_INTERVAL_NANOS)
++		{
++			return;
++		}
++		this.lastGenerationPruneNanos = nowNanos;
++		
++		if (CameraZoom.INSTANCE.magnification > CameraZoom.NOT_ZOOMED_MAGNIFICATION)
++		{
++			// zoomed in sections are wanted finer than their distance alone asks for,
++			// they're dropped once the zoom ends
++			return;
++		}
++		
++		// cancelled tasks are put back in the missing set (see startQueuedRetrievalTasks()),
++		// so they need to be cancelled first
++		this.fullDataSourceProvider.removeRetrievalRequestIf((long genPos) -> !this.isGenerationPosWanted(playerPos, genPos));
++		
++		this.missingGenerationPosSet.removeIf((Long genPos) ->
++		{
++			if (this.isGenerationPosWanted(playerPos, genPos))
++			{
++				return false;
++			}
++			
++			this.prunedGenerationPosSet.add(this.splitGenerationRootByPos.getOrDefault(genPos, genPos));
++			this.splitGenerationRootByPos.remove(genPos);
++			return true;
++		});
++	}
++	/** @return false if the tree wouldn't render a node this fine at the position */
++	private boolean isGenerationPosWanted(DhBlockPos2D playerPos, long genPos)
++	{
++		// split positions are judged by the position the tree asked for
++		long requestedPos = this.splitGenerationRootByPos.getOrDefault(genPos, genPos);
++		byte detailLevel = DhSectionPos.getDetailLevel(requestedPos);
++		
++		// nodes render at their expected detail level or one finer (see recursivelyUpdateRenderSectionNode()),
++		if (detailLevel < this.calcExpectedSectionDetailLevel(playerPos, requestedPos) - 1)
++		{
++			return false;
++		}
++		// but the tree only walks down to a node when its parent's detail is too low for the parent's own position
++		return detailLevel >= this.treeRootDetailLevel
++			|| detailLevel + 1 > this.calcExpectedSectionDetailLevel(playerPos, DhSectionPos.getParentPos(requestedPos));
++	}
++	
+ 	/**
+ 	 * Prevents DH from
+ 	 * accidentally starting to queue chunks out of order
+@@ -1326,6 +1522,15 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
+ 	//====================//
+ 	//region detail level logic
+ 	
++	/** @return the section detail level the tree renders at the given position, the same units as {@link DhSectionPos#getDetailLevel(long)} */
++	private byte calcExpectedSectionDetailLevel(DhBlockPos2D playerPos, long sectionPos)
++	{
++		byte expectedDetailLevel = this.calcExpectedDetailLevel(playerPos, sectionPos);
++		expectedDetailLevel = (byte) Math.min(expectedDetailLevel, this.minRootRenderDetailLevel);
++		expectedDetailLevel += DhSectionPos.SECTION_MINIMUM_DETAIL_LEVEL;
++		return expectedDetailLevel;
++	}
++	
+ 	/**
+ 	 * Determines the detail level expected for the given position based on player position.
+ 	 *
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodRenderSection.java b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodRenderSection.java
+index 9cd6c4813..a820fd259 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodRenderSection.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/LodRenderSection.java
+@@ -21,6 +21,7 @@ package com.seibel.distanthorizons.core.render.QuadTree;
+ 
+ import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
+ import com.seibel.distanthorizons.api.enums.rendering.EDhApiTransparency;
++import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
+ import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
+ import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiDebugWireframeRenderer;
+ import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
+@@ -51,6 +52,7 @@ import com.seibel.distanthorizons.core.util.threading.PriorityTaskPicker;
+ import com.seibel.distanthorizons.core.util.threading.ThreadPoolUtil;
+ import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftClientWrapper;
+ import com.seibel.distanthorizons.core.wrapperInterfaces.world.IClientLevelWrapper;
++import it.unimi.dsi.fastutil.bytes.ByteArrayList;
+ import it.unimi.dsi.fastutil.longs.LongArrayList;
+ import org.jetbrains.annotations.Nullable;
+ 
+@@ -59,6 +61,7 @@ import java.awt.*;
+ import java.nio.ByteBuffer;
+ import java.util.ArrayList;
+ import java.util.concurrent.*;
++import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.concurrent.atomic.AtomicReference;
+ 
+ /**
+@@ -75,6 +78,10 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 	private static final int PARENT_COLUMN_COUNT_INDEX = 4;
+ 	private static final int TERRAIN_COLUMN_COUNT_LENGTH = 5;
+ 	
++	/** render data built and waiting for the render thread to upload it */
++	private static final AtomicInteger PENDING_UPLOAD_COUNT = new AtomicInteger(0);
++	public static int getPendingUploadCount() { return PENDING_UPLOAD_COUNT.get(); }
++	
+ 	
+ 	
+ 	public final long pos;
+@@ -101,6 +108,16 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 	/** this reference is necessary so we can determine what VBO to render */
+ 	public volatile LodBufferContainer renderBufferContainer;
+ 	
++	/**
++	 * True when the uploaded render data was built from LOD data covering this section's whole area. <br>
++	 * Sections that haven't been generated yet (or were only partially filled from their children)
++	 * still upload, but with nothing (or only part of the area) to draw. {@link LodQuadTree} uses
++	 * this to keep drawing a neighboring detail level over those areas instead of leaving a hole.
++	 */
++	private volatile boolean renderDataComplete = false;
++	/** set by {@link #getRenderSourceForPos} while building, applied when that build's buffers are uploaded */
++	private boolean builtDataComplete = false;
++	
+ 	/** how many columns have terrain in the uploaded buffers */
+ 	private volatile int[] terrainColumnCounts = new int[TERRAIN_COLUMN_COUNT_LENGTH];
+ 	/** the counts for the buffers that are being built */
+@@ -198,6 +215,7 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 							future.complete(null);
+ 							return;
+ 						}
++						boolean dataComplete = this.builtDataComplete;
+ 						
+ 						// 3 because that's generally the max needed
+ 						PhantomArrayListCheckout opaqueCheckout = LodQuadBuilder.ARRAY_LIST_POOL.checkoutByteBuffers(3);
+@@ -209,24 +227,53 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 						ArrayList<ByteBuffer> transparentBuffers = lodQuadBuilder.makeTransparentVertexBuffers(transparentCheckout);
+ 						ArrayList<ByteBuffer> withoutSsaoBuffers = lodQuadBuilder.makeWithoutSsaoVertexBuffers(withoutSsaoCheckout);
+ 						
+-						// uploading will primarily happen on the render thread
+-						this.uploadToGpuAsync(future, opaqueBuffers, transparentBuffers, withoutSsaoBuffers, lodQuadBuilder.getVertexFormat())
+-							// Join is used to prevent queuing up potentially thousands of
+-							// upload tasks (each requiring their own staging buffer)
+-							// causing an explosion of pooled memory use.
+-							// This may slow down loading times slightly,
+-							// but in James' testing CPU usage was still quite high
+-							// so it shouldn't be a big speed loss for the lower memory cost.
+-							.join();
++						// Uploading will primarily happen on the render thread.
++						// This thread doesn't wait for it: the render thread only uploads for part of each frame,
++						// so at low frame rates every loader thread sat waiting here and world generation
++						// and the update propagator got no threads at all.
++						// Queuing up potentially thousands of upload tasks (each requiring their own staging buffer)
++						// is prevented by pausing the render loader instead while too many uploads are waiting,
++						// see ThreadPoolUtil#renderLoaderThreadsCanRun.
++						PENDING_UPLOAD_COUNT.incrementAndGet();
++						CompletableFuture<LodBufferContainer> uploadFuture;
++						try
++						{
++							uploadFuture = this.uploadToGpuAsync(future, opaqueBuffers, transparentBuffers, withoutSsaoBuffers, lodQuadBuilder.getVertexFormat(), dataComplete);
++						}
++						catch (RuntimeException e)
++						{
++							PENDING_UPLOAD_COUNT.decrementAndGet();
++							opaqueCheckout.close();
++							transparentCheckout.close();
++							withoutSsaoCheckout.close();
++							throw e;
++						}
++							
++						uploadFuture.whenComplete((bufferContainer, throwable) ->
+ 						{
++							PENDING_UPLOAD_COUNT.decrementAndGet();
+ 							opaqueCheckout.close();
+ 							transparentCheckout.close();
+ 							withoutSsaoCheckout.close();
+ 							
+ 							// the future is passed in separately (IE not using the local var) 
+ 							// to prevent any possible race condition null pointers
+-							future.complete(null);
+-						}
++							if (throwable != null)
++							{
++								future.completeExceptionally(throwable);
++							}
++							else
++							{
++								future.complete(null);
++							}
++							
++							// render loading may have been paused waiting for this upload
++							PriorityTaskPicker.Executor renderLoadExecutor = ThreadPoolUtil.getRenderLoadingExecutor();
++							if (renderLoadExecutor != null)
++							{
++								renderLoadExecutor.wakeUp();
++							}
++						});
+ 					}
+ 				}
+ 				catch (Exception e)
+@@ -354,6 +401,10 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 			{
+ 				this.loadingTerrainColumnCounts = countTerrainColumns(fullDataSource);
+ 			}
++			if (direction == null)
++			{
++				this.builtDataComplete = coversWholeSection(fullDataSource);
++			}
+ 
+ 			ColumnRenderSource columnRenderSource = FullDataToRenderDataTransformer.transformFullDataToRenderSource(fullDataSource, this.clientLevelWrapper, renderDefinition, adjDirection);
+ 			return columnRenderSource;
+@@ -400,6 +451,24 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 
+ 		return columnCounts;
+ 	}
++	/** @return true if every column has LOD data, generated at this detail level or down sampled from finer ones */
++	private static boolean coversWholeSection(@Nullable FullDataSourceV2 fullDataSource)
++	{
++		if (fullDataSource == null || fullDataSource.isEmpty)
++		{
++			return false;
++		}
++		
++		ByteArrayList columnGenerationSteps = fullDataSource.columnGenerationSteps;
++		for (int i = 0; i < columnGenerationSteps.size(); i++)
++		{
++			if (columnGenerationSteps.getByte(i) == EDhApiWorldGenerationStep.EMPTY.value)
++			{
++				return false;
++			}
++		}
++		return true;
++	}
+ 	/** Gets the render source diagonal from a sections position */
+ 	private ColumnRenderSource getDiagonalRenderSource(ColumnRenderSource thisRenderSource, EDhDirection northOrSouth, EDhDirection eastOrWest, AbstractDhApiRenderDefinition renderDefinition)
+ 	{
+@@ -457,7 +526,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 		ArrayList<ByteBuffer> opaqueBuffers,
+ 		ArrayList<ByteBuffer> transparentBuffers,
+ 		ArrayList<ByteBuffer> withoutSsaoBuffers,
+-		EDhApiTerrainVertexFormat vertexFormat)
++		EDhApiTerrainVertexFormat vertexFormat,
++		boolean dataComplete)
+ 	{
+ 		CompletableFuture<LodBufferContainer> uploadFuture = LodBufferContainer.tryMakeAndUploadBuffersAsync(
+ 			this.pos, this.clientLevelWrapper, 
+@@ -465,7 +535,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 			transparentBuffers,
+ 			withoutSsaoBuffers,
+ 			vertexFormat);
+-		uploadFuture.whenComplete((bufferContainer, e) ->
++		// returning the chained future lets callers act once the new buffers are in place
++		return uploadFuture.whenComplete((bufferContainer, e) ->
+ 		{
+ 			try
+ 			{
+@@ -501,6 +572,7 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 				
+ 				// close the old container
+ 				LodBufferContainer oldContainer = this.renderBufferContainer;
++				this.renderDataComplete = dataComplete;
+ 				this.renderBufferContainer = bufferContainer.buffersUploaded ? bufferContainer : null;
+ 				this.terrainColumnCounts = this.loadingTerrainColumnCounts;
+ 				if (oldContainer != null)
+@@ -516,8 +588,6 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 				LOGGER.error("Unexpected buffer finish exception: ["+finishEx.getMessage()+"]", finishEx);
+ 			}
+ 		});
+-		
+-		return uploadFuture;
+ 	}
+ 	
+ 	//endregion render data uploading
+@@ -530,6 +600,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
+ 	//region
+ 	
+ 	public boolean canRender() { return this.renderBufferContainer != null; }
++	/** @return true if this section can render and its render data covers its whole area */
++	public boolean canRenderWholeArea() { return this.renderDataComplete && this.canRender(); }
+ 	/** Returns false if the parent has terrain this section is missing */
+ 	public boolean coversParentTerrain(LodRenderSection parentSection)
+ 	{
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/QuadTreeTickNodeHolder.java b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/QuadTreeTickNodeHolder.java
+index 353615720..0d0192cdf 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/QuadTreeTickNodeHolder.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/render/QuadTree/QuadTreeTickNodeHolder.java
+@@ -26,6 +26,12 @@ public class QuadTreeTickNodeHolder
+ 	private final HashSet<QuadNode<LodRenderSection>> nodesToEnable = new HashSet<>();
+ 	private final HashSet<QuadNode<LodRenderSection>> nodesToDisable = new HashSet<>();
+ 	private final ArrayList<QuadNode<LodRenderSection>> nodesToEnableDeleteChildrenList = new ArrayList<>();
++	/**
++	 * Nodes at their expected detail level, whether they end up rendering or not. <br>
++	 * A node that can't draw its whole area yet stays hidden behind its parent,
++	 * but still needs its data retrieved so it can replace that parent.
++	 */
++	private final ArrayList<QuadNode<LodRenderSection>> expectedDetailNodes = new ArrayList<>();
+ 	
+ 	/** hidden nodes that are missing terrain */
+ 	private final ArrayList<QuadNode<LodRenderSection>> hiddenNodesForWorldGen = new ArrayList<>();
+@@ -56,6 +62,7 @@ public class QuadTreeTickNodeHolder
+ 		this.nodesToEnable.clear();
+ 		this.nodesToDisable.clear();
+ 		this.nodesToEnableDeleteChildrenList.clear();
++		this.expectedDetailNodes.clear();
+ 		this.hiddenNodesForWorldGen.clear();
+ 	}
+ 	
+@@ -128,9 +135,8 @@ public class QuadTreeTickNodeHolder
+ 		}
+ 	}
+ 	public ArrayList<QuadNode<LodRenderSection>> getEnableDeleteChildrenNodes() { return this.nodesToEnableDeleteChildrenList; }
+-
+-
+ 	// world gen
++	public void addExpectedDetailNode(QuadNode<LodRenderSection> node) { this.expectedDetailNodes.add(node); }
+ 	public void addHiddenWorldGenNode(QuadNode<LodRenderSection> node) { this.hiddenNodesForWorldGen.add(node); }
+ 	public ArrayList<QuadNode<LodRenderSection>> getWorldGenNodesNearToFar(DhBlockPos2D centerPos) 
+ 	{
+@@ -138,7 +144,7 @@ public class QuadTreeTickNodeHolder
+ 		
+ 		// this 
+ 		this.nodesForWorldGen.clear();
+-		this.nodesForWorldGen.addAll(this.nodesToEnableDeleteChildrenList);
++		this.nodesForWorldGen.addAll(this.expectedDetailNodes);
+ 		this.nodesForWorldGen.addAll(this.hiddenNodesForWorldGen);
+ 		this.nodesForWorldGen.sort(this.quadNodeNearComparator);
+ 		
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java b/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
+index 88aa72a3e..9757b6121 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java
+@@ -341,7 +341,14 @@ public class FullDataSourceV2DTO
  				// write column data (will be skipped if no data was present)
  				for (int y = 0; y < columnLength; y++)
  				{
@@ -378,7 +1213,7 @@ index 525076f5c..01ab5821f 100644
  				}
  			}
  		}
-@@ -365,7 +375,7 @@ public class FullDataSourceV2DTO
+@@ -370,7 +377,7 @@ public class FullDataSourceV2DTO
  				// read column data (will be skipped if no data was present)
  				for (int y = 0; y < dataColumnLength; y++)
  				{
@@ -529,10 +1364,10 @@ index 2381729e0..c04c49805 100644
  	
  	
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointReducingList.java b/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointReducingList.java
-index 6aaa5275a..926fc0bd1 100644
+index dd9f88607..a661cdcbe 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointReducingList.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointReducingList.java
-@@ -890,7 +890,7 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
+@@ -928,7 +928,7 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
  			}
  		}
  		
@@ -541,7 +1376,7 @@ index 6aaa5275a..926fc0bd1 100644
  	}
  	
  	
-@@ -1003,29 +1003,28 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
+@@ -1041,29 +1041,28 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
  
  	public void setMinY(int index, int minY) 
  	{
@@ -577,7 +1412,7 @@ index 6aaa5275a..926fc0bd1 100644
  	}
  	
  	public void setBlockLight(int index, int blockLight) 
-@@ -1072,4 +1071,4 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
+@@ -1112,4 +1111,4 @@ public class RenderDataPointReducingList extends AbstractPhantomArrayList
  		return builder.toString();
  	}
  	
@@ -585,7 +1420,7 @@ index 6aaa5275a..926fc0bd1 100644
 \ No newline at end of file
 +}
 diff --git a/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointUtil.java b/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointUtil.java
-index 183c67ad3..86d00d967 100644
+index b8ef35ab6..b9c3565d7 100644
 --- a/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointUtil.java
 +++ b/core/src/main/java/com/seibel/distanthorizons/core/util/RenderDataPointUtil.java
 @@ -45,16 +45,8 @@ import com.seibel.distanthorizons.coreapi.util.ColorUtil;
@@ -728,20 +1563,332 @@ index 183c67ad3..86d00d967 100644
 +		return (value << shift) | (value >>> (width - shift));
  	}
  	
- 	/** Return (>0) if dataA should replace dataB, (0) if equal, (<0) if dataB should replace dataA */
-@@ -256,4 +269,4 @@ public class RenderDataPointUtil
+ 	public static boolean isFluid(long data)
+@@ -273,4 +286,4 @@ public class RenderDataPointUtil
  	
  	
  	
 -}
 \ No newline at end of file
 +}
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/util/threading/PriorityTaskPicker.java b/core/src/main/java/com/seibel/distanthorizons/core/util/threading/PriorityTaskPicker.java
+index e02bb2b92..a6c3962e0 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/util/threading/PriorityTaskPicker.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/util/threading/PriorityTaskPicker.java
+@@ -120,12 +120,14 @@ public class PriorityTaskPicker
+ 				// or until this executor is empty,
+ 				// or until we should move on to the next executor
+ 				while (this.occupiedThreadsRef.get() < Config.Common.MultiThreading.numberOfThreads.get()
++						&& executor.canTakeAnotherThread()
+ 						&& (task = executor.taskQueue.poll()) != null)
+ 				{
+ 					try
+ 					{
+ 						executor.runTask(task);
+ 						this.occupiedThreadsRef.getAndIncrement();
++						executor.occupiedThreadsRef.getAndIncrement();
+ 					}
+ 					catch (RejectedExecutionException e)
+ 					{
+@@ -251,6 +253,14 @@ public class PriorityTaskPicker
+ 		
+ 		private final AtomicInteger runningTasksRef = new AtomicInteger(0);
+ 		private final AtomicInteger completedTasksRef = new AtomicInteger(0);
++		/** tasks handed to {@link #threadPoolExecutor} that haven't finished yet */
++		private final AtomicInteger occupiedThreadsRef = new AtomicInteger(0);
++		
++		/** 
++		 * The share of the threads this executor may occupy while another executor has tasks waiting. <br>
++		 * Without it a higher priority executor with a steady stream of tasks never leaves a thread to the others.
++		 */
++		private double maxThreadShareWhileOthersWait = 1.0;
+ 		
+ 		/** 
+ 		 * a higher number means this executor will run before others. <br> 
+@@ -347,6 +357,42 @@ public class PriorityTaskPicker
+ 		/** The passed in {@link Runnable} must be exactly the same as the one passed into {@link PriorityTaskPicker.Executor#execute(Runnable)} */
+ 		public void remove(@NotNull Runnable command) { this.taskQueue.removeIf(trackedRunnable -> trackedRunnable.command == command); }
+ 		
++		/** Lets a paused executor resume as soon as it can run again instead of at the next periodic check. */
++		public void wakeUp() { this.parentTaskPicker.tryStartNextTask(); }
++		
++		/** @see #maxThreadShareWhileOthersWait */
++		public Executor limitThreadShareWhileOthersWait(double share)
++		{
++			this.maxThreadShareWhileOthersWait = share;
++			return this;
++		}
++		
++		private boolean canTakeAnotherThread()
++		{
++			if (this.maxThreadShareWhileOthersWait >= 1.0)
++			{
++				return true;
++			}
++			
++			int maxThreads = Math.max(1, (int) (Config.Common.MultiThreading.numberOfThreads.get() * this.maxThreadShareWhileOthersWait));
++			if (this.occupiedThreadsRef.get() < maxThreads)
++			{
++				return true;
++			}
++			
++			// the limit only matters while someone else is waiting for a thread
++			for (Executor executor : this.parentTaskPicker.executors)
++			{
++				if (executor != this
++					&& !executor.taskQueue.isEmpty()
++					&& executor.canRun())
++				{
++					return false;
++				}
++			}
++			return true;
++		}
++		
+ 		
+ 		public void runTask(@NotNull Runnable command) { this.threadPoolExecutor.execute(command); }
+ 		
+@@ -517,6 +563,7 @@ public class PriorityTaskPicker
+ 				
+ 				// Update variables related to task status
+ 				this.parentTaskPicker.occupiedThreadsRef.getAndDecrement();
++				this.executor.occupiedThreadsRef.getAndDecrement();
+ 				this.executor.runningTasksRef.getAndDecrement();
+ 				this.executor.completedTasksRef.getAndIncrement();
+ 				this.executor.totalRuntimeNanos.addAndGet(timeElapsed);
+diff --git a/core/src/main/java/com/seibel/distanthorizons/core/util/threading/ThreadPoolUtil.java b/core/src/main/java/com/seibel/distanthorizons/core/util/threading/ThreadPoolUtil.java
+index 21fa72bbd..6f09cc2d6 100644
+--- a/core/src/main/java/com/seibel/distanthorizons/core/util/threading/ThreadPoolUtil.java
++++ b/core/src/main/java/com/seibel/distanthorizons/core/util/threading/ThreadPoolUtil.java
+@@ -22,6 +22,7 @@ package com.seibel.distanthorizons.core.util.threading;
+ import com.seibel.distanthorizons.core.api.internal.ClientApi;
+ import com.seibel.distanthorizons.core.config.Config;
+ import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
++import com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection;
+ import com.seibel.distanthorizons.core.util.LodUtil;
+ import com.seibel.distanthorizons.core.util.ThreadUtil;
+ import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftSharedWrapper;
+@@ -119,7 +120,10 @@ public class ThreadPoolUtil
+ 		networkCompressionThreadPool = taskPicker.createExecutor("Network Compression");
+ 		networkClientHandlerThreadPool = ThreadUtil.makeSingleThreadPool("Network Client Handler");
+ 		fileHandlerThreadPool = taskPicker.createExecutor("IO");
+-		renderSectionLoadThreadPool = taskPicker.createExecutor("Render Loader", Thread.NORM_PRIORITY + 1); // higher priority since we want LODs to load in above all else to give the best impression of speed
++		renderSectionLoadThreadPool = taskPicker.createExecutor("Render Loader", Thread.NORM_PRIORITY + 1, ThreadPoolUtil::renderLoaderThreadsCanRun) // higher priority since we want LODs to load in above all else to give the best impression of speed
++			// but not all threads: data updates (world gen, chunk updates near a moving player) keep queuing reloads,
++			// which would otherwise leave world gen and the update propagator without any threads
++			.limitThreadShareWhileOthersWait(0.5);
+ 		chunkToLodBuilderThreadPool = taskPicker.createExecutor("LOD Builder");
+ 		updatePropagatorThreadPool = taskPicker.createExecutor("Update Propagator", Thread.NORM_PRIORITY, ThreadPoolUtil::updatePropagatorThreadsCanRun); // the update propagator isn't necessary when moving through the world, so we'll pause it along with the world generator when moving fast
+ 		worldGenThreadPool = taskPicker.createExecutor("World Gen", Thread.NORM_PRIORITY, ThreadPoolUtil::worldGenThreadsCanRun);
+@@ -225,6 +229,18 @@ public class ThreadPoolUtil
+ 	
+ 	
+ 	
++	/**
++	 * Built render data waits for the render thread to upload it,
++	 * which only uploads for part of each frame.
++	 * Pausing here once that backlog is a pool's worth deep keeps the number of
++	 * waiting staging buffers (and the memory they hold) bounded
++	 * and leaves the threads to the other executors in the meantime.
++	 */
++	public static boolean renderLoaderThreadsCanRun()
++	{
++		return LodRenderSection.getPendingUploadCount() < Config.Common.MultiThreading.numberOfThreads.get();
++	}
++	
+ 	private static boolean cameraMovingFast()
+ 	{
+ 		if (!Config.Common.WorldGenerator.pauseIfMovingQuickly.get())
+diff --git a/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java
+new file mode 100644
+index 000000000..ebf3af3d7
+--- /dev/null
++++ b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java
+@@ -0,0 +1,62 @@
++package com.seibel.distanthorizons.core.generation.queues;
++
++import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
++import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
++import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
++import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
++import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
++import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
++import com.seibel.distanthorizons.core.pos.DhSectionPos;
++import com.seibel.distanthorizons.core.render.renderer.DebugWireframeHandler;
++import java.lang.reflect.Method;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutorService;
++import java.util.function.Consumer;
++import org.junit.Assert;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++public class WorldGenerationQueueFailureTest
++{
++	@BeforeClass
++	public static void bindRenderer()
++	{
++		SingletonInjector.INSTANCE.bind(DebugWireframeHandler.class, DebugWireframeHandler.INSTANCE);
++	}
++
++	@Test
++	public void failedFutureReleasesWorkerSlot() throws Exception { checkFailure(false); }
++
++	@Test
++	public void synchronousFailureReleasesWorkerSlot() throws Exception { checkFailure(true); }
++
++	private void checkFailure(boolean synchronous) throws Exception
++	{
++		IDhApiWorldGenerator generator = new IDhApiWorldGenerator() {
++			@Override public EDhApiWorldGeneratorReturnType getReturnType() { return EDhApiWorldGeneratorReturnType.API_DATA_SOURCES; }
++			@Override public void preGeneratorTaskStart() { }
++			@Override public void close() { }
++			@Override public CompletableFuture<Void> generateLod(int x, int z, int lodX, int lodZ, byte detail,
++				IDhApiFullDataSource source, EDhApiDistantGeneratorMode mode, ExecutorService executor,
++				Consumer<IDhApiFullDataSource> consumer)
++			{
++				if (synchronous) { throw new IllegalStateException("Simulated source failure"); }
++				CompletableFuture<Void> future = new CompletableFuture<>();
++				future.completeExceptionally(new IllegalStateException("Simulated async failure"));
++				return future;
++			}
++		};
++		try (WorldGenerationQueue queue = new WorldGenerationQueue(generator, null))
++		{
++			Method start = WorldGenerationQueue.class.getDeclaredMethod("startWorldGenTaskGroup", DataSourceRetrievalTask.class);
++			start.setAccessible(true);
++			for (int x = 0; x < 4; x++)
++			{
++				DataSourceRetrievalTask task = new DataSourceRetrievalTask(DhSectionPos.encode((byte) 6, x, 0), (byte) 0);
++				start.invoke(queue, task);
++				Assert.assertTrue(task.future.isCompletedExceptionally());
++				Assert.assertEquals("A failed task must not consume a generation slot", 0, queue.getInProgressTaskCount());
++			}
++		}
++	}
++}
+diff --git a/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java
+new file mode 100644
+index 000000000..88bfc0547
+--- /dev/null
++++ b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java
+@@ -0,0 +1,110 @@
++package com.seibel.distanthorizons.core.generation.queues;
++
++import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
++import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
++import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
++import com.seibel.distanthorizons.core.pos.DhSectionPos;
++import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPos2D;
++import java.util.Arrays;
++import java.util.Collections;
++import org.junit.Assert;
++import org.junit.Test;
++
++public class WorldGenerationTaskSelectorTest
++{
++	@Test
++	public void waitingNearTerrainDoesNotStarveReadyTerrain()
++	{
++		DataSourceRetrievalTask near = task(6, 0, 0);
++		DataSourceRetrievalTask far = task(6, 10, 0);
++		Generator generator = new Generator() {
++			@Override public byte getGenerationAvailability(int x, int z, int width, byte detail)
++			{ return x == 0 ? GENERATION_WAIT : GENERATION_READY; }
++		};
++		WorldGenerationTaskSelector.Selection selected = WorldGenerationTaskSelector.findClosest(
++			Arrays.asList(near, far), generator, DhBlockPos2D.ZERO);
++		Assert.assertSame(far, selected.task);
++		Assert.assertFalse(near.future.isDone());
++	}
++
++	@Test
++	public void unavailableTerrainRemainsQueuedUntilReady()
++	{
++		DataSourceRetrievalTask task = task(8, -2, -3);
++		Generator generator = new Generator();
++		generator.availability = IDhApiWorldGenerator.GENERATION_WAIT;
++		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(task), generator, DhBlockPos2D.ZERO));
++		generator.availability = IDhApiWorldGenerator.GENERATION_READY;
++		Assert.assertSame(task, WorldGenerationTaskSelector.findClosest(Collections.singleton(task), generator, DhBlockPos2D.ZERO).task);
++		Assert.assertArrayEquals(new int[]{-32, -48, 16, 2}, generator.lastRequest);
++	}
++
++	@Test
++	public void partiallyReadyLargeAreaSplitsButSmallestAreaWaits()
++	{
++		Generator generator = new Generator();
++		generator.availability = IDhApiWorldGenerator.GENERATION_SPLIT;
++		WorldGenerationTaskSelector.Selection split = WorldGenerationTaskSelector.findClosest(
++			Collections.singleton(task(8, 0, 0)), generator, DhBlockPos2D.ZERO);
++		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_SPLIT, split.availability);
++		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(task(6, 0, 0)), generator, DhBlockPos2D.ZERO));
++	}
++
++	@Test
++	public void chunkGeneratorsSplitLargeRequestsBeforeCheckingAvailability()
++	{
++		Generator generator = new Generator();
++		generator.maxDetail = 0;
++		generator.availability = IDhApiWorldGenerator.GENERATION_WAIT;
++		WorldGenerationTaskSelector.Selection split = WorldGenerationTaskSelector.findClosest(
++			Collections.singleton(task(8, 0, 0)), generator, DhBlockPos2D.ZERO);
++		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_SPLIT, split.availability);
++		Assert.assertNull(generator.lastRequest);
++	}
++
++	@Test
++	public void cancelledRequestsAreNotGenerated()
++	{
++		DataSourceRetrievalTask cancelled = task(6, 0, 0);
++		cancelled.future.cancel(false);
++		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(cancelled), new Generator(), DhBlockPos2D.ZERO));
++	}
++
++	@Test
++	public void nearestFirstPriorityStillFavorsCoarseTerrain()
++	{
++		DataSourceRetrievalTask near = task(6, 4, 0);
++		DataSourceRetrievalTask coarse = task(9, 0, 0);
++		Assert.assertSame(coarse, WorldGenerationTaskSelector.findClosest(
++			Arrays.asList(near, coarse), new Generator(), DhBlockPos2D.ZERO).task);
++	}
++
++	@Test
++	public void oldGeneratorsDefaultToReady()
++	{
++		IDhApiWorldGenerator stock = new IDhApiWorldGenerator() {
++			@Override public void preGeneratorTaskStart() { }
++			@Override public void close() { }
++		};
++		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_READY, stock.getGenerationAvailability(0, 0, 4, (byte) 0));
++	}
++
++	private static DataSourceRetrievalTask task(int detail, int x, int z)
++	{ return new DataSourceRetrievalTask(DhSectionPos.encode((byte) detail, x, z), (byte) 0); }
++
++	private static class Generator implements IDhApiWorldGenerator
++	{
++		byte maxDetail = 24;
++		byte availability = GENERATION_READY;
++		int[] lastRequest;
++		@Override public byte getLargestDataDetailLevel() { return maxDetail; }
++		@Override public EDhApiWorldGeneratorReturnType getReturnType() { return EDhApiWorldGeneratorReturnType.API_DATA_SOURCES; }
++		@Override public byte getGenerationAvailability(int x, int z, int width, byte detail)
++		{
++			lastRequest = new int[]{x, z, width, detail};
++			return availability;
++		}
++		@Override public void preGeneratorTaskStart() { }
++		@Override public void close() { }
++	}
++}
 diff --git a/core/src/test/java/tests/ExtendedHeightDataPointTest.java b/core/src/test/java/tests/ExtendedHeightDataPointTest.java
 new file mode 100644
-index 000000000..8327aa160
+index 000000000..e516ad324
 --- /dev/null
 +++ b/core/src/test/java/tests/ExtendedHeightDataPointTest.java
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,153 @@
 +/*
 + *    This file is part of the Distant Horizons mod
 + *    licensed under the GNU LGPL v3 License.
@@ -875,8 +2022,9 @@ index 000000000..8327aa160
 +				source, EDhApiDataCompressionMode.UNCOMPRESSED)
 +		)
 +		{
-+			Assert.assertEquals(FullDataSourceV2DTO.DATA_FORMAT.V2_LATEST, dto.dataFormatVersion);
-+			dto.dataFormatVersion = FullDataSourceV2DTO.DATA_FORMAT.V3_TELLUS_TALL_Y;
++			Assert.assertEquals(FullDataSourceV2DTO.DATA_FORMAT.V3_LATEST, dto.dataFormatVersion);
++			// read it back as the older format as well
++			dto.dataFormatVersion = FullDataSourceV2DTO.DATA_FORMAT.V2_NO_BLOCK_MODELS;
 +			try (FullDataSourceV2 decoded = dto.createUnitTestDataSource())
 +			{
 +				Assert.assertEquals(expected, decoded.dataPoints[targetIndex].getLong(0));
@@ -1123,258 +2271,5 @@ index 000000000..5c358d7ac
 +		byte[] values = new byte[FullDataSourceV2.WIDTH * FullDataSourceV2.WIDTH];
 +		Arrays.fill(values, compressionMode.value);
 +		return values;
-+	}
-+}
-diff --git a/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java
-new file mode 100644
-index 000000000..cb0847326
---- /dev/null
-+++ b/core/src/main/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelector.java
-@@ -0,0 +1,61 @@
-+package com.seibel.distanthorizons.core.generation.queues;
-+
-+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
-+import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
-+import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
-+import com.seibel.distanthorizons.core.pos.DhSectionPos;
-+import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPos2D;
-+
-+/** Selects work without allocating a distance wrapper for every queued request. */
-+final class WorldGenerationTaskSelector
-+{
-+	static Selection findClosest(Iterable<DataSourceRetrievalTask> tasks,
-+		IDhApiWorldGenerator generator, DhBlockPos2D target)
-+	{
-+		DataSourceRetrievalTask closest = null;
-+		long closestDistance = Long.MAX_VALUE;
-+		byte closestAvailability = IDhApiWorldGenerator.GENERATION_WAIT;
-+		for (DataSourceRetrievalTask task : tasks)
-+		{
-+			if (task.future.isDone()) { continue; }
-+			byte sectionDetail = DhSectionPos.getDetailLevel(task.pos);
-+			long distance = Math.max(
-+				Math.abs((long) DhSectionPos.getCenterBlockPosX(task.pos) - target.x),
-+				Math.abs((long) DhSectionPos.getCenterBlockPosZ(task.pos) - target.z)) / sectionDetail;
-+			if (closest != null && distance >= closestDistance) { continue; }
-+			byte dataDetail = (byte) (sectionDetail - DhSectionPos.SECTION_MINIMUM_DETAIL_LEVEL);
-+			byte availability;
-+			if (dataDetail > generator.getLargestDataDetailLevel())
-+			{
-+				availability = IDhApiWorldGenerator.GENERATION_SPLIT;
-+			}
-+			else
-+			{
-+				byte targetDetail = generator.getReturnType() == EDhApiWorldGeneratorReturnType.API_DATA_SOURCES
-+					? dataDetail : task.requestDetailLevel;
-+				availability = generator.getGenerationAvailability(
-+					DhSectionPos.getMinCornerBlockX(task.pos) >> 4,
-+					DhSectionPos.getMinCornerBlockZ(task.pos) >> 4, task.widthInChunks, targetDetail);
-+			}
-+			if (availability == IDhApiWorldGenerator.GENERATION_SPLIT
-+				&& sectionDetail <= DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL) { continue; }
-+			if (availability != IDhApiWorldGenerator.GENERATION_READY
-+				&& availability != IDhApiWorldGenerator.GENERATION_SPLIT) { continue; }
-+			closest = task;
-+			closestDistance = distance;
-+			closestAvailability = availability;
-+		}
-+		return closest == null ? null : new Selection(closest, closestAvailability);
-+	}
-+
-+	static final class Selection
-+	{
-+		final DataSourceRetrievalTask task;
-+		final byte availability;
-+		Selection(DataSourceRetrievalTask task, byte availability)
-+		{
-+			this.task = task;
-+			this.availability = availability;
-+		}
-+	}
-+}
-diff --git a/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java
-new file mode 100644
-index 000000000..88bfc0547
---- /dev/null
-+++ b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationTaskSelectorTest.java
-@@ -0,0 +1,110 @@
-+package com.seibel.distanthorizons.core.generation.queues;
-+
-+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
-+import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
-+import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
-+import com.seibel.distanthorizons.core.pos.DhSectionPos;
-+import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPos2D;
-+import java.util.Arrays;
-+import java.util.Collections;
-+import org.junit.Assert;
-+import org.junit.Test;
-+
-+public class WorldGenerationTaskSelectorTest
-+{
-+	@Test
-+	public void waitingNearTerrainDoesNotStarveReadyTerrain()
-+	{
-+		DataSourceRetrievalTask near = task(6, 0, 0);
-+		DataSourceRetrievalTask far = task(6, 10, 0);
-+		Generator generator = new Generator() {
-+			@Override public byte getGenerationAvailability(int x, int z, int width, byte detail)
-+			{ return x == 0 ? GENERATION_WAIT : GENERATION_READY; }
-+		};
-+		WorldGenerationTaskSelector.Selection selected = WorldGenerationTaskSelector.findClosest(
-+			Arrays.asList(near, far), generator, DhBlockPos2D.ZERO);
-+		Assert.assertSame(far, selected.task);
-+		Assert.assertFalse(near.future.isDone());
-+	}
-+
-+	@Test
-+	public void unavailableTerrainRemainsQueuedUntilReady()
-+	{
-+		DataSourceRetrievalTask task = task(8, -2, -3);
-+		Generator generator = new Generator();
-+		generator.availability = IDhApiWorldGenerator.GENERATION_WAIT;
-+		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(task), generator, DhBlockPos2D.ZERO));
-+		generator.availability = IDhApiWorldGenerator.GENERATION_READY;
-+		Assert.assertSame(task, WorldGenerationTaskSelector.findClosest(Collections.singleton(task), generator, DhBlockPos2D.ZERO).task);
-+		Assert.assertArrayEquals(new int[]{-32, -48, 16, 2}, generator.lastRequest);
-+	}
-+
-+	@Test
-+	public void partiallyReadyLargeAreaSplitsButSmallestAreaWaits()
-+	{
-+		Generator generator = new Generator();
-+		generator.availability = IDhApiWorldGenerator.GENERATION_SPLIT;
-+		WorldGenerationTaskSelector.Selection split = WorldGenerationTaskSelector.findClosest(
-+			Collections.singleton(task(8, 0, 0)), generator, DhBlockPos2D.ZERO);
-+		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_SPLIT, split.availability);
-+		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(task(6, 0, 0)), generator, DhBlockPos2D.ZERO));
-+	}
-+
-+	@Test
-+	public void chunkGeneratorsSplitLargeRequestsBeforeCheckingAvailability()
-+	{
-+		Generator generator = new Generator();
-+		generator.maxDetail = 0;
-+		generator.availability = IDhApiWorldGenerator.GENERATION_WAIT;
-+		WorldGenerationTaskSelector.Selection split = WorldGenerationTaskSelector.findClosest(
-+			Collections.singleton(task(8, 0, 0)), generator, DhBlockPos2D.ZERO);
-+		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_SPLIT, split.availability);
-+		Assert.assertNull(generator.lastRequest);
-+	}
-+
-+	@Test
-+	public void cancelledRequestsAreNotGenerated()
-+	{
-+		DataSourceRetrievalTask cancelled = task(6, 0, 0);
-+		cancelled.future.cancel(false);
-+		Assert.assertNull(WorldGenerationTaskSelector.findClosest(Collections.singleton(cancelled), new Generator(), DhBlockPos2D.ZERO));
-+	}
-+
-+	@Test
-+	public void nearestFirstPriorityStillFavorsCoarseTerrain()
-+	{
-+		DataSourceRetrievalTask near = task(6, 4, 0);
-+		DataSourceRetrievalTask coarse = task(9, 0, 0);
-+		Assert.assertSame(coarse, WorldGenerationTaskSelector.findClosest(
-+			Arrays.asList(near, coarse), new Generator(), DhBlockPos2D.ZERO).task);
-+	}
-+
-+	@Test
-+	public void oldGeneratorsDefaultToReady()
-+	{
-+		IDhApiWorldGenerator stock = new IDhApiWorldGenerator() {
-+			@Override public void preGeneratorTaskStart() { }
-+			@Override public void close() { }
-+		};
-+		Assert.assertEquals(IDhApiWorldGenerator.GENERATION_READY, stock.getGenerationAvailability(0, 0, 4, (byte) 0));
-+	}
-+
-+	private static DataSourceRetrievalTask task(int detail, int x, int z)
-+	{ return new DataSourceRetrievalTask(DhSectionPos.encode((byte) detail, x, z), (byte) 0); }
-+
-+	private static class Generator implements IDhApiWorldGenerator
-+	{
-+		byte maxDetail = 24;
-+		byte availability = GENERATION_READY;
-+		int[] lastRequest;
-+		@Override public byte getLargestDataDetailLevel() { return maxDetail; }
-+		@Override public EDhApiWorldGeneratorReturnType getReturnType() { return EDhApiWorldGeneratorReturnType.API_DATA_SOURCES; }
-+		@Override public byte getGenerationAvailability(int x, int z, int width, byte detail)
-+		{
-+			lastRequest = new int[]{x, z, width, detail};
-+			return availability;
-+		}
-+		@Override public void preGeneratorTaskStart() { }
-+		@Override public void close() { }
-+	}
-+}
-diff --git a/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java
-new file mode 100644
-index 000000000..731e3e2ae
---- /dev/null
-+++ b/core/src/test/java/com/seibel/distanthorizons/core/generation/queues/WorldGenerationQueueFailureTest.java
-@@ -0,0 +1,64 @@
-+package com.seibel.distanthorizons.core.generation.queues;
-+
-+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
-+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
-+import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
-+import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
-+import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
-+import com.seibel.distanthorizons.core.generation.tasks.DataSourceRetrievalTask;
-+import com.seibel.distanthorizons.core.pos.DhSectionPos;
-+import com.seibel.distanthorizons.core.render.renderer.AbstractDebugWireframeRenderer;
-+import java.lang.reflect.Method;
-+import java.util.concurrent.CompletableFuture;
-+import java.util.concurrent.ExecutorService;
-+import java.util.function.Consumer;
-+import org.junit.Assert;
-+import org.junit.BeforeClass;
-+import org.junit.Test;
-+
-+public class WorldGenerationQueueFailureTest
-+{
-+	@BeforeClass
-+	public static void bindRenderer()
-+	{
-+		SingletonInjector.INSTANCE.bind(AbstractDebugWireframeRenderer.class, new AbstractDebugWireframeRenderer() {
-+			@Override public void renderBox(Box box) { }
-+		});
-+	}
-+
-+	@Test
-+	public void failedFutureReleasesWorkerSlot() throws Exception { checkFailure(false); }
-+
-+	@Test
-+	public void synchronousFailureReleasesWorkerSlot() throws Exception { checkFailure(true); }
-+
-+	private void checkFailure(boolean synchronous) throws Exception
-+	{
-+		IDhApiWorldGenerator generator = new IDhApiWorldGenerator() {
-+			@Override public EDhApiWorldGeneratorReturnType getReturnType() { return EDhApiWorldGeneratorReturnType.API_DATA_SOURCES; }
-+			@Override public void preGeneratorTaskStart() { }
-+			@Override public void close() { }
-+			@Override public CompletableFuture<Void> generateLod(int x, int z, int lodX, int lodZ, byte detail,
-+				IDhApiFullDataSource source, EDhApiDistantGeneratorMode mode, ExecutorService executor,
-+				Consumer<IDhApiFullDataSource> consumer)
-+			{
-+				if (synchronous) { throw new IllegalStateException("Simulated source failure"); }
-+				CompletableFuture<Void> future = new CompletableFuture<>();
-+				future.completeExceptionally(new IllegalStateException("Simulated async failure"));
-+				return future;
-+			}
-+		};
-+		try (WorldGenerationQueue queue = new WorldGenerationQueue(generator, null))
-+		{
-+			Method start = WorldGenerationQueue.class.getDeclaredMethod("startWorldGenTaskGroup", DataSourceRetrievalTask.class);
-+			start.setAccessible(true);
-+			for (int x = 0; x < 4; x++)
-+			{
-+				DataSourceRetrievalTask task = new DataSourceRetrievalTask(DhSectionPos.encode((byte) 6, x, 0), (byte) 0);
-+				start.invoke(queue, task);
-+				Assert.assertTrue(task.future.isCompletedExceptionally());
-+				Assert.assertEquals("A failed task must not consume a generation slot", 0, queue.getInProgressTaskCount());
-+			}
-+		}
 +	}
 +}

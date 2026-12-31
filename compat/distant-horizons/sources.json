@@ -1,16 +1,16 @@
 {
   "loader": {
-    "upstream": "eb1007cb6cc3e0419effe2b40ab485cf24e55b43",
+    "upstream": "8c36bead396f6db74c2cd055ec38ab2c6af8301f",
     "patch": "loader.patch",
-    "sha256": "ba8c732e191ff1371b29c07ee0a03e16d540a7c43644a6d270146f9017a2e539",
-    "files": 4,
+    "sha256": "f373a91c26865e989ff197e6d06ededa1e23f1132ca1f053d1697f234e7df6b3",
+    "files": 5,
     "replay_verified": true
   },
   "core": {
-    "upstream": "64410621767ee697e8bc175c2a3ebe4c5e2ce520",
+    "upstream": "2070b08a161aba452ce39daf983f8605b7e7095e",
     "patch": "core.patch",
-    "sha256": "fbb09226c9bc11bfd6ff0b756c2168d3a1005839829222ac8279b3186c1bf657",
-    "files": 17,
+    "sha256": "913a910ab4a85a291f50b078cfc39853116affb223056028df187341736ae8a5",
+    "files": 24,
     "replay_verified": true
   }
 }
