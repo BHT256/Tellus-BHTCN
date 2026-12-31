@@ -65,3 +65,29 @@ Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported (https://cre
 ## Golden Gate Bridge landmark model
 
 The Golden Gate Bridge landmark (`tellus/landmarks/golden_gate_bridge.tlm`) is converted from the "Golden Gate Bridge" SketchUp model published on the 3D Warehouse (https://3dwarehouse.sketchup.com/; model contributors listed in the file as Google / Google 3D Warehouse), used under the 3D Warehouse General Model License Agreement. Changes: converted from SketchUp to the Tellus landmark mesh format, placed from the model's UTM georeference, see-through textures cut to their opaque parts, the ground plaza left out, the Marin side of the deck raised to the real road's height, four support towers added under the Marin approach viaduct and materials replaced by Minecraft blocks.
+
+## OpenStreetMap data
+
+Map screen background tiles, road and map-feature vectors, and place search use OpenStreetMap data.
+
+© OpenStreetMap contributors. OpenStreetMap data is licensed under the Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright
+
+- Map tiles are requested from `tile.openstreetmap.org` (or a user-configured mirror) under the OSMF Tile Usage Policy: https://operations.osmfoundation.org/policies/tiles/
+- Place search and reverse geocoding use Nominatim under the Nominatim Usage Policy (at most one request per second and an identifying User-Agent): https://operations.osmfoundation.org/policies/nominatim/
+- Road and map-feature vectors use the Overpass API; public instances have their own fair-use limits: https://wiki.openstreetmap.org/wiki/Overpass_API
+
+## Open-Meteo
+
+Weather data provided by Open-Meteo.com (https://open-meteo.com/), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Credit: "Weather data by Open-Meteo.com". API usage is subject to Open-Meteo's terms and rate limits: https://open-meteo.com/en/terms
+
+## ESA WorldCover
+
+ESA WorldCover 2021 v200 land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Licensed under CC BY 4.0. https://esa-worldcover.org/en/data-access
+
+## Koppen-Geiger climate classification
+
+Beck, H.E., Zimmermann, N.E., McVicar, T.R., et al. (2018), Present and future Koppen-Geiger climate classification maps at 1-km resolution, Scientific Data. Licensed under CC BY 4.0. https://doi.org/10.1038/sdata.2018.214
+
+## NOAA OISST v2.1
+
+Sea-surface temperature and sea-ice climatology from NOAA PSL OISST v2.1 (OPeNDAP). Credit: NOAA Physical Sciences Laboratory. https://psl.noaa.gov/

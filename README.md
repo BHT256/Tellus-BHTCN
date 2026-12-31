@@ -16,7 +16,7 @@ Server support note: Tellus must be installed on the server, but is not required
 
 ## CN edition (BHT fork)
 
-This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here.
+This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here. This build also ships a Simplified Chinese (`zh_cn`) localization covering every key in `en_us.json`, and documents the attribution and usage rules of the upstream data services in [Attribution and usage limits](#attribution-and-usage-limits).
 
 By default every data endpoint uses the original upstream Tellus data source. No private mirror or accelerator is built into the jar, so a public build never sends traffic to a private server. An optional personal mirror can be enabled in the config file (or with JVM arguments); it stays off unless explicitly enabled.
 
@@ -65,6 +65,8 @@ Optional overrides also accept the config file: `tellus.overture.release` (pin t
 
 OISST ocean climate fails fast when its OPeNDAP source is unreachable: HTTP 404 disables it for the rest of the session, while timeouts, connection errors, 5xx and malformed responses open a 300 second cooldown (`-Dtellus.oisst.failureCooldownSec=...`) instead of making every 15-degree ocean block wait on the same failure. Affected cells fall back to latitude-based climate defaults, and existing disk-cached blocks are still used.
 
+**Data source terms.** Disabling the mirror uses the original upstream services directly, which are governed by their own licenses, attribution requirements and usage policies. Do not use a mirror or proxy to bypass those limits. See [Attribution and usage limits](#attribution-and-usage-limits) for the service-by-service summary.
+
 The optional mirror used during testing is a Cloudflare Worker (`tellus-mirror`, not part of the published jar). The paths above are relative to `tellus.mirror.baseUrl`; each route strips its prefix and forwards the rest of the path to the upstream, so a full endpoint value is the mirror base plus the route and upstream path:
 
 | Worker route | Example value | Config key |
@@ -84,7 +86,7 @@ The optional mirror used during testing is a Cloudflare Worker (`tellus-mirror`,
 
 Worker routes have per-route upstream timeouts (kept below the mod's read timeouts, e.g. 3 s for `/oisst`, 5 s for `/osm`/`/geo`/`/meteo`, 7 s for tiles, 9 s for `/overpass`) and retry transient failures once where the client does not retry itself. `/overpass` forwards POST queries without caching and fails over from `overpass-api.de` to `overpass.kumi.systems`; `/geo` normalizes cache keys (sorted parameters, lowercase compacted `q`, 5-decimal `lat`/`lon`) so equivalent searches share a cache entry.
 
-Changes relative to upstream `v0.8.4`: all data endpoints are resolved through a single config/system-property/opt-in-mirror layer with upstream as the default and automatic fallback plus cooldown for an enabled mirror, the mod metadata lists BHT as author and marks this build as the CN edition, and the GitHub Actions workflow builds and uploads only the 1.21.1 NeoForge jar. The code is licensed under LGPL-3.0-only as upstream; the full modified source is in this repository.
+Changes relative to upstream `v0.8.4`: all data endpoints are resolved through a single config/system-property/opt-in-mirror layer with upstream as the default and automatic fallback plus cooldown for an enabled mirror, a complete `zh_cn` localization is bundled, the attribution and usage-limit documentation is expanded, the mod metadata lists BHT as author and marks this build as the CN edition, and the GitHub Actions workflow builds and uploads only the 1.21.1 NeoForge jar. The code is licensed under LGPL-3.0-only as upstream; the full modified source is in this repository.
 
 ## Supported Minecraft versions
 
@@ -281,3 +283,24 @@ This section lets you toggle vanilla structures and world features on or off, su
 - Credit: "Weather data by Open-Meteo.com".
 - https://doi.org/10.5281/ZENODO.7970649
 </details>
+
+## Attribution and usage limits
+
+Tellus requests third-party geodata on demand and keeps bounded local caches. Each upstream service below has its own license, attribution requirements and usage policy. If you run a mirror, proxy or public server with Tellus, you are responsible for keeping those requirements and limits, including for any endpoint configured through `tellus.mirror.baseUrl`. The CN fork does not operate a public mirror and keeps mirror routing disabled by default.
+
+| Service | Used for | Attribution / license | Usage policy and behavior |
+| --- | --- | --- | --- |
+| OpenStreetMap tile servers (`tile.openstreetmap.org`) | Map screen background tiles | © OpenStreetMap contributors; ODbL 1.0 (https://www.openstreetmap.org/copyright) | [OSMF Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/): no bulk downloading or heavy prefetching. Tellus requests only the tiles needed for the visible map viewport, keeps an in-memory 1024-tile cache plus a local disk cache, and sends an identifying User-Agent. Public or high-traffic deployments should use their own tile provider or mirror instead of relying on `tile.openstreetmap.org`. |
+| Nominatim (`nominatim.openstreetmap.org`) | Place search and reverse geocoding | © OpenStreetMap contributors; ODbL; data from Nominatim | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second and an identifying User-Agent. Tellus shares a 1-second request gate between map search and server weather lookups, sends `Tellus/2.0.0 (Minecraft Mod)`, limits response size and retries a timeout once. No heavy geocoding, autocomplete or bulk lookups. |
+| Overpass API (`overpass-api.de`, `overpass.kumi.systems`, `overpass.openstreetmap.ru`) | OSM road and map-feature vectors | © OpenStreetMap contributors; ODbL | Public Overpass instances have their own fair-use limits ([Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)). Tellus queries only the tile being generated, spaces requests (default 350 ms), retries with backoff and honors `Retry-After`, and rotates configured endpoints on failure. Do not point bulk workloads at the public instances. |
+| Overture Maps | Water, land-cover fallback, buildings, roads, PMTiles | © Overture Maps Foundation and OpenStreetMap contributors; ODbL base theme; attribution list at https://docs.overturemaps.org/attribution/ | Download only the tiles needed; mirrors must preserve Overture attribution. |
+| ESA WorldCover 2021 v200 | 10 m land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium; CC BY 4.0 | Fetches only the compressed COG blocks needed by the explored area with bounded memory and disk caches. |
+| ETH Global Canopy Height 2020 | 10 m canopy height | Lang et al. (2022), ETH Zurich; CC BY 4.0 | Fetches LERC tiles from the official ArcGIS Living Atlas service on demand; bounded caches. |
+| Köppen–Geiger classification | Climate and biome classes | Beck et al. (2018), Scientific Data; CC BY 4.0 | Reprojected and resampled to the world grid, cached locally. |
+| Mapterhorn terrain | Elevation DEM | Follow the attribution metadata published by Mapterhorn (https://download.mapterhorn.com/attribution.json) and shown in the in-game Data Sources screen | Tiles fetched on demand and cached locally. |
+| OpenWaters Seascape | Bathymetry | CC BY 4.0 for the published tile compilation; https://github.com/openwatersio/seascape | Tiles fetched on demand and cached; deterministic fallback only when unavailable. |
+| Open-Meteo | Weather and temperature | Weather data by Open-Meteo.com; CC BY 4.0; https://open-meteo.com/ | Subject to Open-Meteo's terms and rate limits (https://open-meteo.com/en/terms). Tellus caches responses and fails fast on repeated errors; use a self-hosted or commercial Open-Meteo endpoint for heavy use. |
+| NOAA PSL OISST v2.1 | Ocean climate | NOAA Physical Sciences Laboratory; credit NOAA PSL | OPeNDAP subset requests are cached and fail fast after repeated errors; public access limits apply. |
+| Land mask release | Coast and land-mask PMTiles | Published in https://github.com/Yucareux/Tellus-Land-Polygons | PMTiles fetched on demand and cached locally. |
+
+Attribution strings for ESA WorldCover, Köppen–Geiger, Mapterhorn/OpenWaters and Open-Meteo are also shown on the loading screen and in the in-game Data Sources screen. When redistributing TellusCN or operating a mirror, keep those notices and source links intact, and do not remove or bypass rate limits, caches or upstream usage policies.
