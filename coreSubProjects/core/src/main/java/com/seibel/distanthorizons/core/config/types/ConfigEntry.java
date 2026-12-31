@@ -145,6 +145,11 @@ public class ConfigEntry<T> extends AbstractConfigBase<T>
 	//===============//
 	//region
 	
+	/**
+	 * Pre 3.3.2 signature, kept for mods that call it reflectively
+	 * (Tellus 0.8.3 builds made for the 3.3.1 fork).
+	 */
+	public void setApiValue(T newApiValue) { this.setApiValue(newApiValue, null); }
 	public void setApiValue(T newApiValue, String apiUser) { this.setApiValue(newApiValue, apiUser, true);  } 
 	public void setApiValueWithoutFiringEvents(T newApiValue, String apiUser) { this.setApiValue(newApiValue, apiUser, false);  }
 	private void setApiValue(T newApiValue, String apiUser, boolean fireEvents)
