@@ -221,9 +221,10 @@ public final class DistantHorizonsIntegration {
    private static List<RuntimeConfigOverride> directLodOverrides() {
       return List.of(
          // Grass-capped direct LOD columns are grass all the way down, but DH fades the sides of grass LODs
-         // to dirt by default, which turns distant grassy slopes brown again.
+         // to dirt by default, which turns distant grassy slopes brown again. DH 3.5.0 made GRASS_TOP_BLOCK
+         // the default instead, which still falls back to FADE_TO_DIRT on wide LODs, so accept either default.
          new RuntimeConfigOverride(
-            DH_QUALITY_CONFIG_CLASS, "grassSideRendering", EDhApiGrassSideRendering.FADE_TO_DIRT, EDhApiGrassSideRendering.AS_GRASS,
+            DH_QUALITY_CONFIG_CLASS, "grassSideRendering", grassSideDefaults(), EDhApiGrassSideRendering.AS_GRASS,
             "grass LOD sides render as grass"
          ),
          // DH pauses world generation while the integrated server's average tick over the last 100 ticks is
@@ -231,7 +232,7 @@ public final class DistantHorizonsIntegration {
          // direct generator never touches the server thread, but a loaded 1:1 Tellus world ticks at about
          // 10-12 ms by itself, and the gate kept LOD generation paused nearly all the time in game.
          new RuntimeConfigOverride(
-            DH_WORLD_GENERATOR_CONFIG_CLASS, "limitIfServerUnhealthy", Boolean.TRUE, Boolean.FALSE,
+            DH_WORLD_GENERATOR_CONFIG_CLASS, "limitIfServerUnhealthy", Set.of(Boolean.TRUE), Boolean.FALSE,
             "world generation no longer pauses for a busy integrated server"
          ),
          // DH also pauses world generation and the update propagator while the camera averages more than
@@ -239,7 +240,7 @@ public final class DistantHorizonsIntegration {
          // exist. Direct Tellus LODs only exist once generated, so during a flight nothing ahead gained
          // detail and areas left behind lost their coarser LODs.
          new RuntimeConfigOverride(
-            DH_WORLD_GENERATOR_CONFIG_CLASS, "pauseIfMovingQuickly", Boolean.TRUE, Boolean.FALSE,
+            DH_WORLD_GENERATOR_CONFIG_CLASS, "pauseIfMovingQuickly", Set.of(Boolean.TRUE), Boolean.FALSE,
             "world generation no longer pauses for fast camera movement"
          ),
          // DH's default plan follows its fast surface pass with a second pass that regenerates every
@@ -248,7 +249,7 @@ public final class DistantHorizonsIntegration {
          // second pass only redid the finished render distance at 1x1 blocks (about 3 million sections at a
          // 4096-chunk radius) and replaced the fitted coarse LODs with down-sampled ones.
          new RuntimeConfigOverride(
-            DH_WORLD_GENERATOR_CONFIG_CLASS, "generatorPlan", EDhApiGeneratorPlan.SURFACE_THEN_CHUNKS, EDhApiGeneratorPlan.SURFACE_ONLY,
+            DH_WORLD_GENERATOR_CONFIG_CLASS, "generatorPlan", Set.of(EDhApiGeneratorPlan.SURFACE_THEN_CHUNKS), EDhApiGeneratorPlan.SURFACE_ONLY,
             "LODs are generated once at their own detail (no full-detail second pass)"
          )
       );
@@ -281,19 +282,34 @@ public final class DistantHorizonsIntegration {
       }
    }
 
-   /** One DH config entry set through its API value, only when the player kept the given default. */
+   /**
+    * DH 3.5.0 (API 7.3.0) added GRASS_TOP_BLOCK and made it the default of grassSideRendering; older DH builds
+    * only know FADE_TO_DIRT. It is looked up reflectively so Tellus still runs on those older builds.
+    */
+   private static Set<Object> grassSideDefaults() {
+      Set<Object> defaults = new HashSet<>();
+      defaults.add(EDhApiGrassSideRendering.FADE_TO_DIRT);
+      try {
+         defaults.add(EDhApiGrassSideRendering.class.getField("GRASS_TOP_BLOCK").get(null));
+      } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+         // DH older than API 7.3.0 has no GRASS_TOP_BLOCK
+      }
+      return defaults;
+   }
+
+   /** One DH config entry set through its API value, only when the player kept one of the given defaults. */
    private static final class RuntimeConfigOverride {
       private final String configClass;
       private final String field;
-      private final Object expectedValue;
+      private final Set<Object> expectedValues;
       private final Object overrideValue;
       private final String description;
       private Object entry;
 
-      private RuntimeConfigOverride(String configClass, String field, Object expectedValue, Object overrideValue, String description) {
+      private RuntimeConfigOverride(String configClass, String field, Set<Object> expectedValues, Object overrideValue, String description) {
          this.configClass = configClass;
          this.field = field;
-         this.expectedValue = expectedValue;
+         this.expectedValues = expectedValues;
          this.overrideValue = overrideValue;
          this.description = description;
       }
@@ -302,7 +318,7 @@ public final class DistantHorizonsIntegration {
          try {
             Object configEntry = Class.forName(this.configClass).getField(this.field).get(null);
             Class<?> entryClass = configEntry.getClass();
-            if (this.expectedValue.equals(entryClass.getMethod("getTrueValue").invoke(configEntry))
+            if (this.expectedValues.contains(entryClass.getMethod("getTrueValue").invoke(configEntry))
                && entryClass.getMethod("getApiValue").invoke(configEntry) == null) {
                setApiValue(configEntry, this.overrideValue);
                this.entry = configEntry;

@@ -8,7 +8,7 @@ import com.yucareux.tellus.platform.TellusPlatform;
  */
 public final class DistantHorizonsCompatibility {
    /** The release with the Tellus builds of DH; keep it on the same release as DH_RELEASE in the CI workflow. */
-   public static final String TELLUS_BUILD_URL = "https://github.com/Yucareux/Tellus/releases/tag/distant-horizons-3.3.4-tellus.1";
+   public static final String TELLUS_BUILD_URL = "https://github.com/BHT256/Tellus-BHTCN/releases/tag/distant-horizons-3.5.0-TellusCN";
    private static volatile boolean integrationEnabled;
    private static volatile boolean tellusBuild;
 
