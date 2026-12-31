@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class LocalizationCoverageTest {
-   private static final List<String> LOCALES = List.of("es_es", "ja_jp");
+   private static final List<String> LOCALES = List.of("es_es", "ja_jp", "zh_cn");
    private static final Pattern FORMAT_TOKEN = Pattern.compile("%(?:[0-9]+\\$)?(?:%|[A-Za-z])");
 
    @Test
