@@ -22,6 +22,7 @@ package com.seibel.distanthorizons.common.render.openGl.terrain;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiBlockTextureAtlas;
 import com.seibel.distanthorizons.common.wrappers.minecraft.MinecraftGLWrapper;
 import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockRenderRegistry;
+import com.seibel.distanthorizons.core.render.DhApiRenderProxy;
 import com.seibel.distanthorizons.coreapi.util.TextureUtil;
 import com.seibel.distanthorizons.lwjgl.GL12;
 import org.lwjgl.opengl.GL11;
@@ -75,32 +76,44 @@ public class GlBlockTextureAtlas implements IDhApiBlockTextureAtlas
 	@Override
 	public void tryCreateOrResize(int width, int height)
 	{
-		if (this.textureId != 0)
+		int previousTexture = LWJGL.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+		if (previousTexture == this.textureId) { previousTexture = 0; }
+		DhApiRenderProxy.getDhBlockRatioAtlasTextureGlId = -1;
+		try
 		{
-			LWJGL.glDeleteTextures(this.textureId);
+			if (this.textureId != 0)
+			{
+				LWJGL.glDeleteTextures(this.textureId);
+			}
+
+			this.textureId = LWJGL.glGenTextures();
+			LWJGL.glBindTexture(GL11.GL_TEXTURE_2D, this.textureId);
+			LWJGL.glTexImage2D(
+				GL11.GL_TEXTURE_2D, 0,
+				GL11.GL_RGBA8,
+				width, height,
+				0,
+				GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE,
+				(ByteBuffer) null
+			);
+
+			// nearest filtering keeps the blocky look and prevents
+			// texels bleeding between unrelated tiles on adjacent layers
+			LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_LINEAR);
+			LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+			LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+			LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+			
+			// mip limiting is necessary to prevent mipping outside a given block
+			int mipLevels = (int)Math.sqrt(TextureUtil.TEXTURE_WIDTH_AND_HEIGHT);
+			LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, mipLevels);
+			DhApiRenderProxy.getDhBlockRatioAtlasTextureGlId = this.textureId;
 		}
-		
-		this.textureId = LWJGL.glGenTextures();
-		LWJGL.glBindTexture(GL11.GL_TEXTURE_2D, this.textureId);
-		LWJGL.glTexImage2D(
-			GL11.GL_TEXTURE_2D, 0,
-			GL11.GL_RGBA8,
-			width, height, 
-			0,
-			GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 
-			(ByteBuffer) null
-		);
-		
-		// nearest filtering keeps the blocky look and prevents
-		// texels bleeding between unrelated tiles on adjacent layers
-		LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_LINEAR);
-		LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-		LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-		LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-		
-		// mip limiting is necessary to prevent mipping outside a given block
-		int mipLevels = (int)Math.sqrt(TextureUtil.TEXTURE_WIDTH_AND_HEIGHT);
-		LWJGL.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, mipLevels);
+		finally
+		{
+			// Allocation must not replace the lightmap or an Iris sampler binding.
+			LWJGL.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
+		}
 	}
 	
 	public int getTextureId() { return this.textureId; }
@@ -186,11 +199,13 @@ public class GlBlockTextureAtlas implements IDhApiBlockTextureAtlas
 		private int unpackAlignment = 0;
 		
 		private int textureBinding = 0;
-		
-		
-		
+		private int activeTexture = GL13.GL_TEXTURE0;
+
+
+
 		public void saveState()
 		{
+			this.activeTexture = LWJGL.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
 			this.unpackRowLength = LWJGL.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
 			this.unpackSkipPixels = LWJGL.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
 			this.unpackSkipRows = LWJGL.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
@@ -209,6 +224,7 @@ public class GlBlockTextureAtlas implements IDhApiBlockTextureAtlas
 			LWJGL.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, this.unpackSkipPixels);
 			LWJGL.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, this.unpackSkipRows);
 			LWJGL.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, this.unpackAlignment);
+			GLMC.glActiveTexture(this.activeTexture);
 		}
 		
 	}
