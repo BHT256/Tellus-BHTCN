@@ -10,6 +10,7 @@ import com.yucareux.tellus.cache.TellusCacheDomain;
 import com.yucareux.tellus.cache.TellusCacheFiles;
 import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.source.MapTileImageValidator;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -43,6 +44,7 @@ public class SlippyMapTileCache implements TellusCacheHandle {
    private static final long RETRY_BASE_NANOS = TimeUnit.SECONDS.toNanos(1L);
    private static final long RETRY_MAX_NANOS = TimeUnit.SECONDS.toNanos(30L);
    private static final String USER_AGENT = "Tellus-Minecraft-Mod (+https://github.com/Yucareux/Tellus)";
+   private static final String TILES_ENDPOINT = EndpointConfig.resolve("tellus.tiles.endpoint", "https://tile.openstreetmap.org");
    private final Object schedulingLock = new Object();
    private final AtomicLong taskSequence = new AtomicLong();
    private final ThreadPoolExecutor loadingService = new ThreadPoolExecutor(
@@ -290,7 +292,7 @@ public class SlippyMapTileCache implements TellusCacheHandle {
          }
       }
 
-      URI uri = URI.create(String.format("https://tile.openstreetmap.org/%s/%s/%s.png", pos.getZoom(), pos.getX(), pos.getY()));
+      URI uri = URI.create(String.format("%s/%s/%s/%s.png", TILES_ENDPOINT, pos.getZoom(), pos.getX(), pos.getY()));
       URL url = uri.toURL();
       HttpURLConnection connection = (HttpURLConnection)url.openConnection();
       task.attachConnection(connection);

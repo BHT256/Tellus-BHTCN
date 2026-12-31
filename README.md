@@ -14,6 +14,25 @@ Server support note: Tellus must be installed on the server, but is not required
 
 *Note: generative AI was used during the creation of this mod.*
 
+## CN edition (BHT fork)
+
+This repository is a China-optimized fork of [Tellus](https://github.com/Yucareux/Tellus), maintained by BHT and based on upstream `v0.8.4`. The mod id (`tellus`) and the mod name are kept unchanged so existing worlds and data packs keep working. Only the Minecraft 1.21.1 NeoForge target is built here.
+
+Endpoints that were hard-coded upstream can be redirected to a mirror (for example a self-hosted Cloudflare Worker) with Java system properties passed as launcher JVM arguments:
+
+| System property | Upstream default | Data source |
+| --- | --- | --- |
+| `tellus.elevation.endpoint` | `https://tiles.mapterhorn.com` | Mapterhorn elevation tiles |
+| `tellus.openwaters.endpoint` | `https://tiles.openwaters.io/seascape` | OpenWaters bathymetry tiles |
+| `tellus.tiles.endpoint` | `https://tile.openstreetmap.org` | Map screen background tiles |
+| `tellus.overture.endpoint` | `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com` | Overture PMTiles bucket |
+| `tellus.geocoding.endpoint` | `https://nominatim.openstreetmap.org` | Place search and reverse geocoding |
+| `tellus.weather.endpoint` | `https://api.open-meteo.com` | Weather forecasts |
+
+The upstream properties (`tellus.worldcover.baseUrl`, `tellus.canopyHeight.serviceUrl`, `tellus.oisst.baseUrl`, `tellus.landmask.baseUrl`, `tellus.mapterhorn.coverage.endpoint`, `tellus.osm.overpass.endpoint(s)`) keep working as before. Trailing slashes are stripped from the new endpoint values and blank values fall back to the upstream defaults.
+
+Changes relative to upstream `v0.8.4`: the six endpoints above read system properties, the mod metadata lists BHT as author and marks this build as the CN edition, and the GitHub Actions workflow builds and uploads only the 1.21.1 NeoForge jar. The code is licensed under LGPL-3.0-only as upstream; the full modified source is in this repository.
+
 ## Supported Minecraft versions
 
 | Minecraft Java Edition | Loaders | Java runtime |

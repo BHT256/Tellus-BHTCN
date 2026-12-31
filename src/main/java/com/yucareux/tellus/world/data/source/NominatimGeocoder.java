@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yucareux.tellus.Tellus;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -25,8 +26,9 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public class NominatimGeocoder implements Geocoder {
-   private static final String SEARCH_URL = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&namedetails=1&dedupe=1&limit=%d&accept-language=%s&q=%s";
-   private static final String REVERSE_URL = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=10&accept-language=%s&lat=%.6f&lon=%.6f";
+   private static final String BASE_URL = EndpointConfig.resolve("tellus.geocoding.endpoint", "https://nominatim.openstreetmap.org");
+   private static final String SEARCH_URL = BASE_URL + "/search?format=json&addressdetails=1&namedetails=1&dedupe=1&limit=%d&accept-language=%s&q=%s";
+   private static final String REVERSE_URL = BASE_URL + "/reverse?format=jsonv2&addressdetails=1&zoom=10&accept-language=%s&lat=%.6f&lon=%.6f";
    private static final String DEFAULT_LANGUAGE = "en";
    private static final int GET_LIMIT = 8;
    private static final int CONNECT_TIMEOUT_MS = 5000;

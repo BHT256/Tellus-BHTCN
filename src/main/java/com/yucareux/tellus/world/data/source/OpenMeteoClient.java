@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -21,6 +22,7 @@ public final class OpenMeteoClient {
    private static final float SNOW_ACCUM_SCALE = 10.0F;
    private static final float TEMP_MELT_THRESHOLD = 2.0F;
    private static final String USER_AGENT = "Tellus/1.0 (open-meteo.com)";
+   private static final String API_BASE_URL = EndpointConfig.resolve("tellus.weather.endpoint", "https://api.open-meteo.com");
 
    public OpenMeteoClient.WeatherPointData fetch(double latitude, double longitude) throws IOException {
       if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
@@ -142,7 +144,8 @@ public final class OpenMeteoClient {
    private static String buildUrl(double latitude, double longitude) {
       return String.format(
          Locale.ROOT,
-         "https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f&current=weather_code,temperature_2m,precipitation,snowfall&hourly=temperature_2m,snowfall&past_days=%d&forecast_days=1&timezone=auto",
+         "%s/v1/forecast?latitude=%.5f&longitude=%.5f&current=weather_code,temperature_2m,precipitation,snowfall&hourly=temperature_2m,snowfall&past_days=%d&forecast_days=1&timezone=auto",
+         API_BASE_URL,
          latitude,
          longitude,
          historyDays()

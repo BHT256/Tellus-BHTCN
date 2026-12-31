@@ -1,16 +1,20 @@
 modLoader="javafml"
 loaderVersion="[4,)"
 license="LGPL-3.0-only"
-issueTrackerURL="https://github.com/Yucareux/Tellus/issues"
+issueTrackerURL="https://github.com/BHT256/Tellus-BHTCN/issues"
 
 [[mods]]
 modId="tellus"
 version="${version}"
 displayName="Tellus"
-displayURL="https://github.com/Yucareux/Tellus"
-authors="Me!"
+displayURL="https://github.com/BHT256/Tellus-BHTCN"
+authors="BHT"
 description='''
-Tellus is a NeoForge mod that recreates real-world terrain in Minecraft by generating Earth-scale landscapes from geographic data.
+Tellus (CN edition) - a China-optimized fork of Tellus, modified by BHT.
+Tellus recreates real-world terrain in Minecraft by generating Earth-scale landscapes from geographic data.
+This CN fork adds configurable mirror endpoints for Mapterhorn, OpenWaters, OSM map tiles, Overture, Nominatim and Open-Meteo, so data can be served through a self-hosted Cloudflare Worker CDN.
+
+Original Tellus by Yucareux: https://github.com/Yucareux/Tellus
 '''
 
 [[mixins]]

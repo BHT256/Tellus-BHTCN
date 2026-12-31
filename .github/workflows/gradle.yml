@@ -34,8 +34,19 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
 
-      - name: Build and test every target
-        run: ./gradlew build --stacktrace
+      # CN fork: only the Minecraft 1.21.1 NeoForge target is built.
+      - name: Build NeoForge 1.21.1
+        run: ./gradlew :mc1211-neoforge:build --stacktrace
+
+      - name: Upload NeoForge 1.21.1 jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: tellus-neoforge-1.21.1
+          path: |
+            mc1211-neoforge/build/libs/Tellus-*.jar
+            !mc1211-neoforge/build/libs/*-sources.jar
+            !mc1211-neoforge/build/libs/*-unshaded.jar
+          if-no-files-found: error
 
       - name: Publish the dev build
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

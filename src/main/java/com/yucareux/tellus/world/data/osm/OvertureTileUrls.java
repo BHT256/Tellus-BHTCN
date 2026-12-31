@@ -1,6 +1,7 @@
 package com.yucareux.tellus.world.data.osm;
 
 import com.yucareux.tellus.Tellus;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.source.InputStreamSafety;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -19,7 +20,9 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
 public final class OvertureTileUrls {
-   private static final String EXTRAS_BUCKET_URL = "https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com";
+   private static final String EXTRAS_BUCKET_URL = EndpointConfig.resolve(
+      "tellus.overture.endpoint", "https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com"
+   );
    private static final String RELEASE_PROPERTY = "tellus.overture.release";
    private static final String FALLBACK_RELEASE = "2026-06-17.0";
    private static final int MAX_RELEASE_LISTING_BYTES = 4 * 1024 * 1024;

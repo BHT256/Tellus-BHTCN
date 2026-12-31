@@ -10,6 +10,7 @@ import com.yucareux.tellus.cache.TellusCacheHandle;
 import com.yucareux.tellus.cache.TellusCacheRegistry;
 import com.yucareux.tellus.Tellus;
 import com.yucareux.tellus.integration.distant_horizons.managed.ManagedTerrainNetworkPolicy;
+import com.yucareux.tellus.world.data.EndpointConfig;
 import com.yucareux.tellus.world.data.mask.TellusLandMaskSource;
 import com.yucareux.tellus.world.data.source.DownloadProgressReporter;
 import com.yucareux.tellus.world.data.source.ParallelDownloadRunner;
@@ -62,8 +63,8 @@ public final class TellusElevationSource implements TellusCacheHandle {
    private static final double RESOLUTION_METERS = 30.0;
    private static final double OPENWATERS_NOMINAL_RESOLUTION_METERS = 463.0;
    public static final double MAPTERHORN_SEA_LEVEL_THRESHOLD_METERS = 0.0;
-   private static final String MAPTERHORN_ENDPOINT = "https://tiles.mapterhorn.com";
-   private static final String OPENWATERS_ENDPOINT = "https://tiles.openwaters.io/seascape";
+   private static final String MAPTERHORN_ENDPOINT = EndpointConfig.resolve("tellus.elevation.endpoint", "https://tiles.mapterhorn.com");
+   private static final String OPENWATERS_ENDPOINT = EndpointConfig.resolve("tellus.openwaters.endpoint", "https://tiles.openwaters.io/seascape");
    private static final int MAX_CACHE_TILES = intProperty("tellus.elevation.cacheTiles", 512);
    private static final int RECENT_TILES = 32;
    private static final int AREA_PREFETCH_SAMPLE_POINTS = intProperty("tellus.elevation.areaPrefetch.samples", 25);
