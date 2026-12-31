@@ -149,9 +149,16 @@ configurations {
 // ==================== Loader-Only Config ====================
 
 if (isNotCommonProject) {
-    base { archivesName = rootProject.mod_name }
-    rootProject.ext.versionStr = rootProject.mod_version + "-" + rootProject.minecraft_version
-    version = project.name + "-" + rootProject.versionStr
+    // TellusCN: ship the NeoForge artifact as DistantHorizons-Neoforge-<version>-<mc>.
+    if (project.name == "neoforge") {
+        base { archivesName = rootProject.mod_name + "-Neoforge" }
+        rootProject.ext.versionStr = rootProject.mod_version + "-" + rootProject.minecraft_version
+        version = rootProject.versionStr
+    } else {
+        base { archivesName = rootProject.mod_name }
+        rootProject.ext.versionStr = rootProject.mod_version + "-" + rootProject.minecraft_version
+        version = project.name + "-" + rootProject.versionStr
+    }
     group = rootProject.maven_group
 
     javadoc.title = rootProject.mod_name + "-" + project.name
