@@ -1,15 +1,15 @@
 {
   "loader": {
-    "upstream": "f0cefb7a994a670ca653e3dd52ff345275018724",
+    "upstream": "eb1007cb6cc3e0419effe2b40ab485cf24e55b43",
     "patch": "loader.patch",
-    "sha256": "7911517b0af9185e21dd635f5cbd0c26b0ecc38a54712e370eb948958bc8a24b",
+    "sha256": "ba8c732e191ff1371b29c07ee0a03e16d540a7c43644a6d270146f9017a2e539",
     "files": 4,
     "replay_verified": true
   },
   "core": {
-    "upstream": "b0a5f3506364485eb9e4cd94b5343304adb6c88c",
+    "upstream": "64410621767ee697e8bc175c2a3ebe4c5e2ce520",
     "patch": "core.patch",
-    "sha256": "620699df32a9a20c2086e79602665d3517a450debbb8fbad32a13cf02c95c517",
+    "sha256": "fbb09226c9bc11bfd6ff0b756c2168d3a1005839829222ac8279b3186c1bf657",
     "files": 17,
     "replay_verified": true
   }
